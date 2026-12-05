@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { activeTheme, selectTheme, themes } from "./services/theme";
 import { Capacitor } from "@capacitor/core";
 import LyricsSheet from "./components/LyricsSheet.vue";
 import QueueSheet from "./components/QueueSheet.vue";
@@ -837,8 +838,27 @@ onMounted(async () => {
           <h2>{{ sheet }}</h2>
           <button aria-label="Cerrar" @click="back"><X /></button>
         </div>
-        <template v-if="sheet === 'Ajustes'"
-          ><button @click="scan"><FolderPlus />Re-escanear biblioteca</button
+        <template v-if="sheet === 'Ajustes'">
+          <fieldset class="theme-picker">
+            <legend>Apariencia y Color</legend>
+            <div class="theme-options">
+              <label v-for="theme in themes" :key="theme.id">
+                <input
+                  type="radio"
+                  name="theme"
+                  class="sr-only"
+                  :value="theme.id"
+                  :checked="activeTheme === theme.id"
+                  @change="selectTheme(theme.id).catch(() => tell('No se pudo guardar el tema en la base de datos.'))"
+                />
+                <span class="theme-swatch" :data-theme="theme.id" aria-hidden="true">
+                  <Check v-if="activeTheme === theme.id" />
+                </span>
+                {{ theme.name }}
+              </label>
+            </div>
+          </fieldset>
+          <button @click="scan"><FolderPlus />Re-escanear biblioteca</button
           ><button v-if="native" @click="importNative(true)">
             <Folder />Elegir carpeta con archivos de letra</button
           ><label

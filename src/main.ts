@@ -5,7 +5,9 @@ Object.assign(globalThis, { Buffer });
 import { createApp } from "vue";
 import App from "./App.vue";
 import "./styles.css";
-createApp(App).mount("#app");
+import { restoreTheme } from "./services/theme";
+
+restoreTheme().then(() => createApp(App).mount("#app"));
 
 if (
   import.meta.env.PROD &&

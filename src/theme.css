@@ -1,0 +1,77 @@
+/* Animate inherited colors once, including the colors used inside gradients. */
+@property --accent {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --accent-soft {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --base {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --surface {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --elevated {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+:root,
+[data-theme="spotify"] {
+  --accent: #1db954;
+  --accent-soft: #143321;
+  --palette-base: #121212;
+  --surface: #181818;
+  --elevated: #242424;
+}
+[data-theme="crimson"] {
+  --accent: #ef4444;
+  --accent-soft: #38151b;
+  --palette-base: #120e0f;
+  --surface: #1a1315;
+  --elevated: #271c1f;
+}
+[data-theme="violet"] {
+  --accent: #8b5cf6;
+  --accent-soft: #251a3e;
+  --palette-base: #0f0e14;
+  --surface: #16141f;
+  --elevated: #211e2e;
+}
+[data-theme="cyan"] {
+  --accent: #06b6d4;
+  --accent-soft: #112f38;
+  --palette-base: #0d1214;
+  --surface: #131b1f;
+  --elevated: #1c272d;
+}
+[data-theme="amber"] {
+  --accent: #f59e0b;
+  --accent-soft: #362610;
+  --palette-base: #13110e;
+  --surface: #1c1813;
+  --elevated: #29231b;
+}
+:root {
+  --base: var(--palette-base);
+  --accent-light: color-mix(in srgb, var(--accent) 55%, white);
+  --accent-shade: color-mix(in srgb, var(--accent) 32%, var(--accent-soft));
+  --border: color-mix(in srgb, var(--elevated) 95%, white);
+  color-scheme: dark;
+  background: var(--base);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root.theme-ready {
+    transition: --accent 300ms, --accent-soft 300ms, --base 300ms,
+      --surface 300ms, --elevated 300ms;
+  }
+}
