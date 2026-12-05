@@ -21,6 +21,8 @@ import androidx.media3.session.*;
 import com.getcapacitor.*;
 import com.getcapacitor.annotation.*;
 import com.google.common.util.concurrent.ListenableFuture;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.Executors;
 import org.json.*;
@@ -106,25 +108,89 @@ public class SonoraPlugin extends Plugin {
     scanTree(call, tree);
   }
 
+  // Only the current page crosses the Capacitor bridge. A disk-backed snapshot lets
+  // both MediaStore and recursive document scans close their cursors before paging.
+  private File scanFile;
+  private BufferedReader scanReader;
+  private String scanId;
+
+  private void closeScan() throws IOException {
+    if (scanReader != null) scanReader.close();
+    scanReader = null;
+    if (scanFile != null) scanFile.delete();
+    scanFile = null;
+    scanId = null;
+  }
+
+  private BufferedWriter startScan() throws IOException {
+    closeScan();
+    scanFile = new File(getContext().getCacheDir(), "sonora-audio-index.tmp");
+    scanId = UUID.randomUUID().toString();
+    return new BufferedWriter(
+        new OutputStreamWriter(new FileOutputStream(scanFile), StandardCharsets.UTF_8));
+  }
+
+  private void writeTrack(BufferedWriter writer, JSObject track) throws IOException {
+    writer.write(track.toString());
+    writer.newLine();
+  }
+
+  private void page(PluginCall call) throws Exception {
+    if (scanReader == null)
+      scanReader =
+          new BufferedReader(
+              new InputStreamReader(new FileInputStream(scanFile), StandardCharsets.UTF_8));
+    JSArray items = new JSArray();
+    ScanPage page = ScanPage.read(scanReader);
+    for (String line : page.records) items.put(new JSONObject(line));
+    if (page.finished) closeScan();
+    call.resolve(new JSObject().put("items", items).put("next", scanId));
+  }
+
+  @PluginMethod
+  public void scanPage(PluginCall call) {
+    io.execute(
+        () -> {
+          try {
+            if (scanId == null || !scanId.equals(call.getString("next")))
+              throw new IOException("El escaneo ha cambiado");
+            page(call);
+          } catch (Exception e) {
+            call.reject("Error de lectura del índice", e);
+          }
+        });
+  }
+
   void scanTree(PluginCall call, Uri tree) {
     io.execute(
         () -> {
           try {
-            JSArray items = new JSArray();
-            String root = android.provider.DocumentsContract.getTreeDocumentId(tree);
-            visit(tree, root, root, items);
-            call.resolve(new JSObject().put("items", items));
+            try (BufferedWriter items = startScan()) {
+              String root = android.provider.DocumentsContract.getTreeDocumentId(tree);
+              visit(tree, root, root, items);
+            }
+            page(call);
           } catch (Exception e) {
             call.reject("Error de lectura de carpeta", e);
           }
         });
   }
 
-  void visit(Uri tree, String parent, String path, JSArray items) throws Exception {
+  void visit(Uri tree, String parent, String path, BufferedWriter items) throws Exception {
     ContentResolver resolver = getContext().getContentResolver();
     Uri children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, parent);
     Map<String, Uri> sidecars = new HashMap<>();
-    Map<String, JSObject> songs = new HashMap<>();
+    try (Cursor names =
+        resolver.query(children, new String[] {"document_id", "_display_name"}, null, null, null)) {
+      while (names != null && names.moveToNext()) {
+        String name = names.getString(1).toLowerCase(Locale.ROOT);
+        if (name.endsWith(".lrc"))
+          sidecars.put(
+              name.substring(0, name.length() - 4),
+              android.provider.DocumentsContract.buildDocumentUriUsingTree(
+                  tree, names.getString(0)));
+      }
+    }
     try (Cursor c =
         resolver.query(
             children,
@@ -140,10 +206,6 @@ public class SonoraPlugin extends Plugin {
           continue;
         }
         String lower = name.toLowerCase(Locale.ROOT);
-        if (lower.endsWith(".lrc")) {
-          sidecars.put(lower.substring(0, lower.length() - 4), uri);
-          continue;
-        }
         if (!lower.matches(".*\\.(mp3|m4a|flac|ogg|wav)$")) continue;
         JSObject t = new JSObject();
         Uri media = Build.VERSION.SDK_INT >= 29 ? MediaStore.getMediaUri(getContext(), uri) : null;
@@ -170,21 +232,21 @@ public class SonoraPlugin extends Plugin {
         } finally {
           m.release();
         }
-        songs.put(lower.substring(0, lower.lastIndexOf('.')), t);
-        items.put(t);
-      }
-    }
-    for (Map.Entry<String, Uri> e : sidecars.entrySet()) {
-      JSObject song = songs.get(e.getKey());
-      if (song == null) continue;
-      try (java.io.BufferedReader r =
-          new java.io.BufferedReader(
-              new java.io.InputStreamReader(resolver.openInputStream(e.getValue()), "UTF-8"))) {
-        StringBuilder text = new StringBuilder();
-        String line;
-        while (text.length() < 1000000 && (line = r.readLine()) != null)
-          text.append(line).append('\n');
-        song.put("lyric", text.toString());
+        Uri lyric = sidecars.get(lower.substring(0, lower.lastIndexOf('.')));
+        if (lyric != null) {
+          try (Reader r =
+              new InputStreamReader(resolver.openInputStream(lyric), StandardCharsets.UTF_8)) {
+            StringBuilder text = new StringBuilder();
+            char[] buffer = new char[2048];
+            int n;
+            while (text.length() < 65536
+                && (n = r.read(buffer, 0, Math.min(buffer.length, 65536 - text.length()))) != -1)
+              text.append(buffer, 0, n);
+            t.put("lyric", text.toString());
+          } catch (IOException ignored) {
+          }
+        }
+        writeTrack(items, t);
       }
     }
   }
@@ -209,57 +271,58 @@ public class SonoraPlugin extends Plugin {
   void list(PluginCall call) {
     io.execute(
         () -> {
-          JSArray items = new JSArray();
           try {
-            Uri base = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
-            String dir = Build.VERSION.SDK_INT >= 29 ? "relative_path" : "_data";
-            String[] columns = {
-              "_id",
-              "title",
-              "artist",
-              "album",
-              "duration",
-              "date_modified",
-              "_display_name",
-              dir,
-              "date_added"
-            };
-            try (Cursor c =
-                getContext()
-                    .getContentResolver()
-                    .query(base, columns, null, null, "date_added DESC")) {
-              while (c != null && c.moveToNext()) {
-                Uri uri = ContentUris.withAppendedId(base, c.getLong(0));
-                JSObject t = new JSObject();
-                String file = c.getString(6);
-                if (file == null
-                    || !file.toLowerCase(Locale.ROOT).matches(".*\\.(mp3|m4a|flac|ogg|wav)$"))
-                  continue;
-                t.put("id", uri.toString());
-                t.put("title", c.getString(1));
-                t.put("artist", c.getString(2));
-                t.put("album", c.getString(3));
-                t.put("duration", c.getLong(4) / 1000.0);
-                t.put("modified", c.getLong(5) * 1000);
-                t.put("name", file);
-                String folder = c.getString(7);
-                if (Build.VERSION.SDK_INT < 29 && folder != null)
-                  folder = new java.io.File(folder).getParent();
-                t.put("folder", folder == null ? "Audio" : folder);
-                t.put("added", c.getLong(8) * 1000);
-                t.put("plays", 0);
-                MediaMetadataRetriever reader = new MediaMetadataRetriever();
-                try {
-                  reader.setDataSource(getContext(), uri);
-                  setCover(t, reader.getEmbeddedPicture());
-                } catch (Exception ignored) {
-                } finally {
-                  reader.release();
+            try (BufferedWriter items = startScan()) {
+              Uri base = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+              String dir = Build.VERSION.SDK_INT >= 29 ? "relative_path" : "_data";
+              String[] columns = {
+                "_id",
+                "title",
+                "artist",
+                "album",
+                "duration",
+                "date_modified",
+                "_display_name",
+                dir,
+                "date_added"
+              };
+              try (Cursor c =
+                  getContext()
+                      .getContentResolver()
+                      .query(base, columns, null, null, "date_added DESC")) {
+                while (c != null && c.moveToNext()) {
+                  Uri uri = ContentUris.withAppendedId(base, c.getLong(0));
+                  JSObject t = new JSObject();
+                  String file = c.getString(6);
+                  if (file == null
+                      || !file.toLowerCase(Locale.ROOT).matches(".*\\.(mp3|m4a|flac|ogg|wav)$"))
+                    continue;
+                  t.put("id", uri.toString());
+                  t.put("title", c.getString(1));
+                  t.put("artist", c.getString(2));
+                  t.put("album", c.getString(3));
+                  t.put("duration", c.getLong(4) / 1000.0);
+                  t.put("modified", c.getLong(5) * 1000);
+                  t.put("name", file);
+                  String folder = c.getString(7);
+                  if (Build.VERSION.SDK_INT < 29 && folder != null)
+                    folder = new java.io.File(folder).getParent();
+                  t.put("folder", folder == null ? "Audio" : folder);
+                  t.put("added", c.getLong(8) * 1000);
+                  t.put("plays", 0);
+                  MediaMetadataRetriever reader = new MediaMetadataRetriever();
+                  try {
+                    reader.setDataSource(getContext(), uri);
+                    setCover(t, reader.getEmbeddedPicture());
+                  } catch (Exception ignored) {
+                  } finally {
+                    reader.release();
+                  }
+                  writeTrack(items, t);
                 }
-                items.put(t);
               }
             }
-            call.resolve(new JSObject().put("items", items));
+            page(call);
           } catch (Exception e) {
             call.reject("No se pudo escanear", e);
           }
@@ -281,9 +344,28 @@ public class SonoraPlugin extends Plugin {
     java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
     try {
       image.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out);
-      track.put(
-          "cover",
-          "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+      byte[] jpeg = out.toByteArray();
+      String hash =
+          Base64.encodeToString(
+              java.security.MessageDigest.getInstance("SHA-256").digest(jpeg),
+              Base64.NO_WRAP | Base64.URL_SAFE);
+      File folder = new File(getContext().getFilesDir(), "sonora-covers");
+      if (!folder.isDirectory() && !folder.mkdirs()) return;
+      File file = new File(folder, hash + ".jpg");
+      if (!file.exists()) {
+        android.util.AtomicFile cached = new android.util.AtomicFile(file);
+        FileOutputStream stream = cached.startWrite();
+        try {
+          stream.write(jpeg);
+          cached.finishWrite(stream);
+        } catch (IOException e) {
+          cached.failWrite(stream);
+          throw e;
+        }
+      }
+      track.put("coverFile", file.getAbsolutePath());
+    } catch (IOException | java.security.NoSuchAlgorithmException ignored) {
+      // An unavailable thumbnail must not discard an otherwise playable track.
     } finally {
       image.recycle();
     }
@@ -319,6 +401,11 @@ public class SonoraPlugin extends Plugin {
               .setAlbumTitle(t.optString("album"));
       String cover = t.optString("cover");
       if (cover.startsWith("data:") && cover.contains(",")) meta.setArtworkUri(artworkUri(cover));
+      else if (!t.optString("coverFile").isEmpty()) {
+        File file = new File(t.optString("coverFile"));
+        if (new File(getContext().getFilesDir(), "sonora-covers").equals(file.getParentFile()))
+          meta.setArtworkUri(Uri.fromFile(file));
+      }
       list.add(
           new MediaItem.Builder().setMediaId(id).setUri(id).setMediaMetadata(meta.build()).build());
     }

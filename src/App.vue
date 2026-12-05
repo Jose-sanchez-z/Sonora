@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Capacitor } from "@capacitor/core";
 import MiniPlayer from "./components/MiniPlayer.vue";
 import FeaturedTrack from "./components/FeaturedTrack.vue";
 import TrackRow from "./components/TrackRow.vue";
@@ -242,13 +243,16 @@ function scan() {
   if (native) importNative();
   else folderInput.value.click();
 }
-function merge(t) {
-  const old = tracks.find((x) => x.id === t.id);
+function merge(t, indexed?: Map<string, any>) {
+  const old = indexed ? indexed.get(t.id) : tracks.find((x) => x.id === t.id);
   if (old) {
     const { added, plays, ...metadata } = t;
     if (old.manualLyric) delete metadata.lyric;
     Object.assign(old, metadata, old.edits);
-  } else tracks.push(t);
+  } else {
+    tracks.push(t);
+    indexed?.set(t.id, t);
+  }
   const linked = pending.value.filter(
     (s) => matchTrack(tracks, s)?.id === t.id,
   );
@@ -266,10 +270,23 @@ function merge(t) {
   }
 }
 async function importNative(pick = false) {
+  if (scanning.value) return;
   scanning.value = true;
   try {
-    const { items } = pick ? await bridge.folder() : await bridge.scan();
-    items.forEach((t) => merge({ ...t, available: true }));
+    let page = pick ? await bridge.folder() : await bridge.scan();
+    const items = [];
+    while (true) {
+      for (const track of page.items) {
+        track.cover = track.coverFile
+          ? Capacitor.convertFileSrc(track.coverFile)
+          : "";
+        items.push(track);
+      }
+      if (!page.next) break;
+      page = await bridge.scanPage({ next: page.next });
+    }
+    const indexed = new Map(tracks.map((t) => [t.id, t]));
+    items.forEach((t) => merge({ ...t, available: true }, indexed));
     if (!pick) {
       const found = new Set(items.map((t) => t.id));
       tracks
