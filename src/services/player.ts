@@ -387,6 +387,26 @@ export function syncQueue() {
     });
 }
 
+export function remapTrackId(oldId, newId) {
+  if (!oldId || !newId || oldId === newId) return;
+  const track = tracks.find((t) => t.id === oldId);
+  if (!track) return;
+  track.id = newId;
+  lists.forEach(
+    (l) => (l.ids = l.ids.map((id) => (id === oldId ? newId : id))),
+  );
+  state.queue = state.queue.map((id) => (id === oldId ? newId : id));
+  state.original = state.original.map((id) => (id === oldId ? newId : id));
+  const wasLoaded = loaded === oldId;
+  if (wasLoaded) loaded = newId;
+  if (native && wasLoaded) {
+    syncQueue();
+    if (state.playing) bridge.control({ action: "resume" }).catch(() => {});
+  }
+  save();
+  session();
+}
+
 export function clearQueue() {
   pause();
   if (native) bridge.control({ action: "clearQueue" });

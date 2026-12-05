@@ -40,6 +40,7 @@ let xml = await readFile(file, "utf8");
 for (const perm of [
   "READ_MEDIA_AUDIO",
   "READ_EXTERNAL_STORAGE",
+  "WRITE_EXTERNAL_STORAGE",
   "FOREGROUND_SERVICE",
   "FOREGROUND_SERVICE_MEDIA_PLAYBACK",
   "WAKE_LOCK",
@@ -55,7 +56,9 @@ for (const perm of [
         '"' +
         (perm === "READ_EXTERNAL_STORAGE"
           ? ' android:maxSdkVersion="32"'
-          : "") +
+          : perm === "WRITE_EXTERNAL_STORAGE"
+            ? ' android:maxSdkVersion="28"'
+            : "") +
         " />\n</manifest>",
     );
 }

@@ -44,8 +44,12 @@ public class SonoraPlugin extends Plugin {
   final java.util.concurrent.ExecutorService io = Executors.newSingleThreadExecutor();
   ListenableFuture<MediaController> controller;
   ActivityResultLauncher<IntentSenderRequest> consent;
+  ActivityResultLauncher<IntentSenderRequest> renameConsent;
   PluginCall pendingDelete;
+  PluginCall pendingRename;
   Uri pendingUri;
+  Uri pendingRenameUri;
+  String pendingRenameName;
 
   @Override
   public void load() {
@@ -66,6 +70,33 @@ public class SonoraPlugin extends Plugin {
                 call.resolve();
               } catch (Exception e) {
                 call.reject("Error al eliminar", e);
+              }
+            });
+    renameConsent =
+        bridge.registerForActivityResult(
+            new ActivityResultContracts.StartIntentSenderForResult(),
+            result -> {
+              PluginCall call = pendingRename;
+              Uri uri = pendingRenameUri;
+              String name = pendingRenameName;
+              pendingRename = null;
+              pendingRenameUri = null;
+              pendingRenameName = null;
+              if (call == null) return;
+              if (result.getResultCode() != Activity.RESULT_OK) {
+                call.reject("Renombrado cancelado");
+                return;
+              }
+              try {
+                updateMediaName(uri, name);
+                call.resolve(
+                    new JSObject()
+                        .put("id", uri.toString())
+                        .put("name", displayName(uri, name)));
+              } catch (Exception e) {
+                call.reject(
+                    "Android no permitió renombrar el archivo. Revisa los permisos de almacenamiento.",
+                    e);
               }
             });
   }
@@ -582,6 +613,163 @@ public class SonoraPlugin extends Plugin {
             call.reject("Error al preparar el archivo", e);
           }
         });
+  }
+
+  @PluginMethod
+  public void renameFile(PluginCall call) {
+    if (Build.VERSION.SDK_INT <= 28
+        && getPermissionState("legacyWrite") != PermissionState.GRANTED) {
+      requestPermissionForAlias("legacyWrite", call, "allowRename");
+      return;
+    }
+    rename(call);
+  }
+
+  @PermissionCallback
+  private void allowRename(PluginCall call) {
+    if (getPermissionState("legacyWrite") == PermissionState.GRANTED) rename(call);
+    else call.reject("Permiso de almacenamiento denegado");
+  }
+
+  private void rename(PluginCall call) {
+    getActivity()
+        .runOnUiThread(
+            () -> {
+              try {
+                String name = cleanFileName(call.getString("name", ""));
+                if (name.isEmpty()) throw new IllegalArgumentException("Nombre no válido");
+                String id = call.getString("id", "");
+                if (id.startsWith("content://")) {
+                  Uri uri = audioUri(call);
+                  if (android.provider.DocumentsContract.isDocumentUri(getContext(), uri)) {
+                    Uri renamed =
+                        android.provider.DocumentsContract.renameDocument(
+                            getContext().getContentResolver(), uri, name);
+                    if (renamed == null)
+                      throw new java.io.IOException("El sistema no permitió renombrar el documento");
+                    call.resolve(
+                        new JSObject().put("id", renamed.toString()).put("name", name));
+                    return;
+                  }
+                  renameMedia(call, uri, name);
+                  return;
+                }
+                java.io.File source = fileFromId(id);
+                if (source == null) throw new IllegalArgumentException("Ruta no válida");
+                java.io.File target = new java.io.File(source.getParentFile(), name);
+                if (!source.equals(target)) {
+                  if (target.exists())
+                    throw new java.io.IOException("Ya existe un archivo con ese nombre");
+                  if (!source.renameTo(target))
+                    throw new java.io.IOException("El sistema no permitió mover el archivo");
+                }
+                call.resolve(
+                    new JSObject()
+                        .put("id", Uri.fromFile(target).toString())
+                        .put("name", name));
+              } catch (Exception e) {
+                call.reject(
+                    "No se pudo renombrar el archivo. Revisa los permisos de almacenamiento.",
+                    e);
+              }
+            });
+  }
+
+  private void renameMedia(PluginCall call, Uri uri, String name) throws Exception {
+    if (Build.VERSION.SDK_INT <= 28) {
+      renameLegacyMedia(uri, name);
+      call.resolve(new JSObject().put("id", uri.toString()).put("name", name));
+      return;
+    }
+    try {
+      updateMediaName(uri, name);
+      call.resolve(
+          new JSObject().put("id", uri.toString()).put("name", displayName(uri, name)));
+    } catch (SecurityException e) {
+      PendingIntent prompt;
+      if (Build.VERSION.SDK_INT >= 30)
+        prompt =
+            MediaStore.createWriteRequest(
+                getContext().getContentResolver(), Collections.singletonList(uri));
+      else if (e instanceof RecoverableSecurityException)
+        prompt = ((RecoverableSecurityException) e).getUserAction().getActionIntent();
+      else
+        throw new SecurityException(
+            "Android no permitió renombrar este archivo. Revisa los permisos de almacenamiento.",
+            e);
+      pendingRename = call;
+      pendingRenameUri = uri;
+      pendingRenameName = name;
+      renameConsent.launch(new IntentSenderRequest.Builder(prompt.getIntentSender()).build());
+    }
+  }
+
+  private void updateMediaName(Uri uri, String name) throws Exception {
+    ContentValues values = new ContentValues();
+    values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+    int rows = getContext().getContentResolver().update(uri, values, null, null);
+    if (rows < 1)
+      throw new java.io.IOException("El archivo no existe o no se puede modificar");
+  }
+
+  private String displayName(Uri uri, String fallback) {
+    try (Cursor c =
+        getContext()
+            .getContentResolver()
+            .query(uri, new String[] {MediaStore.MediaColumns.DISPLAY_NAME}, null, null, null)) {
+      if (c != null && c.moveToFirst()) {
+        String name = c.getString(0);
+        if (name != null && !name.isEmpty()) return name;
+      }
+    } catch (Exception ignored) {
+    }
+    return fallback;
+  }
+
+  @SuppressWarnings("deprecation")
+  private void renameLegacyMedia(Uri uri, String name) throws Exception {
+    String path = null;
+    try (Cursor c =
+        getContext()
+            .getContentResolver()
+            .query(uri, new String[] {MediaStore.MediaColumns.DATA}, null, null, null)) {
+      if (c != null && c.moveToFirst()) path = c.getString(0);
+    }
+    if (path == null || path.isEmpty()) {
+      updateMediaName(uri, name);
+      return;
+    }
+    java.io.File source = new java.io.File(path);
+    java.io.File target = new java.io.File(source.getParentFile(), name);
+    if (!source.equals(target)) {
+      if (target.exists()) throw new java.io.IOException("Ya existe un archivo con ese nombre");
+      if (!source.renameTo(target))
+        throw new java.io.IOException("El almacenamiento no permitió renombrar el archivo");
+    }
+    ContentValues values = new ContentValues();
+    values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+    values.put(MediaStore.MediaColumns.DATA, target.getAbsolutePath());
+    getContext().getContentResolver().update(uri, values, null, null);
+  }
+
+  private java.io.File fileFromId(String id) {
+    String path;
+    try {
+      path = id.startsWith("file://") ? Uri.parse(id).getPath() : id;
+    } catch (Exception e) {
+      return null;
+    }
+    if (path == null || !path.startsWith("/")) return null;
+    return new java.io.File(path);
+  }
+
+  private String cleanFileName(String raw) {
+    String name =
+        raw == null ? "" : raw.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "");
+    name = name.replaceAll("\\s+", " ").trim();
+    while (name.endsWith(".")) name = name.substring(0, name.length() - 1).trim();
+    if (name.length() > 160) name = name.substring(0, 160).trim();
+    return name;
   }
 
   @PluginMethod

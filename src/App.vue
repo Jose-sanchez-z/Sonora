@@ -59,8 +59,11 @@ import {
   sleep,
   equalize,
   syncQueue,
+  save,
+  remapTrackId,
 } from "./services/player";
 import { exportText, visible, parseLyrics } from "./domain/library";
+import { renamePhysicalFile } from "./services/files";
 const tabs = ["Canciones", "Playlists", "Álbumes", "Artistas", "Carpetas"],
   icons = [Music2, ListMusic, Disc3, Mic2, Folder];
 const sorts = [
@@ -100,6 +103,7 @@ const tab = ref("Canciones"),
   backupInput = ref(),
   name = ref(""),
   edit = ref<any>({}),
+  renameOnDisk = ref(true),
   manual = ref(""),
   scanning = ref(false),
   feature = ref(0),
@@ -398,7 +402,44 @@ async function action(a) {
     album: t.album,
     cover: t.cover,
   };
+  renameOnDisk.value = true;
   openChild(a);
+}
+function renameNotice(e) {
+  const detail = String(e?.message || "").trim();
+  if (/permis|deneg|scoped|acceso|security|bloque/i.test(detail))
+    return "Información guardada. Android no permitió renombrar el archivo físico; revisa el acceso al almacenamiento.";
+  return (
+    "Información guardada, pero no se pudo renombrar el archivo físico" +
+    (detail ? ": " + detail : ".")
+  );
+}
+async function saveEdit() {
+  const t = target.value;
+  if (!t) return;
+  const title = String(edit.value.title ?? "").trim() || t.title;
+  const metadata = { ...edit.value, title };
+  Object.assign(t, metadata, { edits: { ...metadata } });
+  sheet.value = "";
+  if (!renameOnDisk.value || !native || t.demo) {
+    await save();
+    tell("Información actualizada");
+    return;
+  }
+  try {
+    const result = await renamePhysicalFile(t, title);
+    if (result.name) t.name = result.name;
+    remapTrackId(t.id, result.id);
+    await save();
+    tell(
+      result.changed
+        ? "Información y archivo actualizados"
+        : "Información actualizada",
+    );
+  } catch (e) {
+    await save();
+    tell(renameNotice(e));
+  }
 }
 async function remove() {
   const t = target.value;
@@ -870,15 +911,10 @@ onMounted(async () => {
                     );
                 }
               " /></label
-          ><button
-            class="primary"
-            @click="
-              Object.assign(target, edit, { edits: { ...edit } });
-              sheet = '';
-            "
-          >
-            Guardar
-          </button></template
+          ><label v-if="native && !target?.demo"
+            ><input type="checkbox" v-model="renameOnDisk" /> Renombrar también
+            el archivo en el teléfono</label
+          ><button class="primary" @click="saveEdit">Guardar</button></template
         >
         <template v-if="sheet === menu[1]"
           ><label v-for="l in lists"
