@@ -17,6 +17,7 @@ import {
   shuffle,
   syncQueue,
   clearQueue,
+  reorderQueue,
 } from "../services/player";
 const emit = defineEmits(["close", "cleared"]);
 const scroll = ref<HTMLElement>(),
@@ -26,15 +27,6 @@ function locate() {
   scroll.value
     ?.querySelector('[aria-current="true"]')
     ?.scrollIntoView({ block: "center", behavior: "smooth" });
-}
-function move(from: number, to: number) {
-  if (from === to || to < 0 || to >= state.queue.length) return;
-  const [id] = state.queue.splice(from, 1);
-  state.queue.splice(to, 0, id);
-  if (state.index === from) state.index = to;
-  else if (from < state.index && to >= state.index) state.index--;
-  else if (from > state.index && to <= state.index) state.index++;
-  if (!state.shuffle) state.original = [...state.queue];
 }
 function grab(e: PointerEvent, i: number) {
   if (e.button !== 0) return;
@@ -54,7 +46,7 @@ function drag(e: PointerEvent) {
     ?.closest<HTMLElement>("[data-row]");
   if (row) {
     const to = Number(row.dataset.row);
-    move(dragging.value, to);
+    reorderQueue(dragging.value, to);
     dragging.value = to;
   }
 }
@@ -134,11 +126,11 @@ function clear() {
             :aria-label="'Mover ' + indexed.get(id)?.title"
             @pointerdown.prevent="grab($event, i)"
             @keydown.up.prevent="
-              move(i, i - 1);
+              reorderQueue(i, i - 1);
               syncQueue();
             "
             @keydown.down.prevent="
-              move(i, i + 1);
+              reorderQueue(i, i + 1);
               syncQueue();
             "
           >

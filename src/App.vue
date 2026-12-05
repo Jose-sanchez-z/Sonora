@@ -61,6 +61,7 @@ import {
   syncQueue,
   save,
   remapTrackId,
+  removeQueuedTrack,
 } from "./services/player";
 import { exportText, visible, parseLyrics } from "./domain/library";
 import { renamePhysicalFile } from "./services/files";
@@ -393,6 +394,7 @@ async function action(a) {
   }
   if (a === menu[5]) {
     t.hidden = true;
+    if (current.value?.id !== t.id) removeQueuedTrack(t.id);
     sheet.value = "";
     return;
   }
@@ -446,13 +448,10 @@ async function remove() {
   try {
     if (native) await bridge.remove({ id: t.id });
     else await files.removeItem(t.id);
-    const active = current.value?.id;
-    if (active === t.id) pause();
+    removeQueuedTrack(t.id);
     tracks.splice(tracks.indexOf(t), 1);
     lists.forEach((l) => (l.ids = l.ids.filter((id) => id !== t.id)));
-    state.queue = state.queue.filter((id) => id !== t.id);
-    state.index = Math.max(0, state.queue.indexOf(active));
-    syncQueue();
+
     sheet.value = "";
   } catch (e) {
     tell(e.message);

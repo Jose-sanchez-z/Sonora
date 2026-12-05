@@ -22,8 +22,9 @@ export const state = reactive({
   rate: 1,
   sleep: "Apagado",
 });
+export const currentTrackId = computed(() => state.queue[state.index]);
 export const current = computed(() =>
-  tracks.find((t) => t.id === state.queue[state.index]),
+  tracks.find((t) => t.id === currentTrackId.value),
 );
 export const message = reactive({ text: "" });
 let notice;
@@ -53,7 +54,13 @@ export function save() {
       settings: plain(settings),
     }).catch(() => tell("No hay espacio para guardar la biblioteca"));
 }
+let sessionTimer: ReturnType<typeof setTimeout>;
+function scheduleSession() {
+  clearTimeout(sessionTimer);
+  sessionTimer = setTimeout(session, 200);
+}
 export function session() {
+  clearTimeout(sessionTimer);
   if (ready)
     return db.setItem("session", {
       ...plain(state),
@@ -79,8 +86,7 @@ export async function init(demos) {
       state.repeat,
       state.origin,
     ],
-    session,
-    { deep: true },
+    scheduleSession,
   );
   document.addEventListener("visibilitychange", session);
   window.addEventListener("pagehide", session);
@@ -148,7 +154,7 @@ function tick(p) {
   }
   last = p;
   state.pos = p;
-  if (state.playing && Math.floor(p) % 4 === 0) session();
+  if (state.playing && Math.floor(p) % 4 === 0) scheduleSession();
 }
 function graph() {
   if (!context) {
@@ -205,9 +211,27 @@ export async function play(index = state.index, position = 0, fade = false) {
         fade: settings.fade,
       });
     } else {
+      if (loaded === t.id && audio?.src) {
+        state.index = index;
+        if (audio.paused) {
+          if (audio.ended) {
+            elapsed = 0;
+            last = 0;
+            counted = false;
+          }
+          await context.resume();
+          await audio.play();
+          state.playing = true;
+        }
+        return;
+      }
+      const stillRequested = () =>
+        ticket === serial &&
+        state.queue.includes(t.id) &&
+        (!fade || state.queue[advance()] === t.id);
       await graph();
       const blob = await audioBlob(t);
-      if (ticket !== serial) return;
+      if (!stillRequested()) return;
       if (!blob) throw Error("Archivo no disponible");
       const next = new Audio(URL.createObjectURL(blob));
       const node = context.createGain();
@@ -219,7 +243,7 @@ export async function play(index = state.index, position = 0, fade = false) {
         oldGain = gain;
       node.gain.value = fade && old ? 0 : 1;
       await next.play();
-      if (ticket !== serial) {
+      if (!stillRequested()) {
         dispose(next);
         return;
       }
@@ -257,12 +281,15 @@ export async function play(index = state.index, position = 0, fade = false) {
           !transitioning &&
           settings.fade &&
           advance() >= 0 &&
+          state.queue[advance()] !== loaded &&
           state.repeat !== 2 &&
           state.sleep !== "Al terminar esta canción" &&
           next.duration - next.currentTime <= settings.fade
         ) {
           transitioning = true;
-          play(advance(), 0, true);
+          play(advance(), 0, true).finally(() => {
+            if (audio === next) transitioning = false;
+          });
         }
       };
       next.onended = () => {
@@ -285,7 +312,7 @@ export async function play(index = state.index, position = 0, fade = false) {
         });
     }
     loaded = t.id;
-    state.index = index;
+    state.index = state.queue.indexOf(t.id);
     state.pos = last = position;
     elapsed = 0;
     counted = false;
@@ -376,13 +403,12 @@ export function shuffle() {
   state.index = Math.max(0, state.queue.indexOf(id));
   syncQueue();
 }
-export function syncQueue() {
-  if (native && current.value)
+export function syncQueue(renamed?: { oldId: string; newId: string }) {
+  if (native)
     bridge.control({
       action: "queue",
-      tracks: state.queue.map((id) => tracks.find((t) => t.id === id)),
-      index: state.index,
-      position: state.pos,
+      ids: state.queue,
+      renamed,
       repeat: state.repeat,
     });
 }
@@ -399,12 +425,46 @@ export function remapTrackId(oldId, newId) {
   state.original = state.original.map((id) => (id === oldId ? newId : id));
   const wasLoaded = loaded === oldId;
   if (wasLoaded) loaded = newId;
-  if (native && wasLoaded) {
-    syncQueue();
-    if (state.playing) bridge.control({ action: "resume" }).catch(() => {});
-  }
+  if (native && state.queue.includes(newId)) syncQueue({oldId,newId});
   save();
   session();
+}
+
+// Queue edits preserve the active source. Only explicit transport commands load audio.
+export function reorderQueue(from: number, to: number) {
+  const active = currentTrackId.value;
+  const order = [...state.queue];
+  if (
+    from === to ||
+    from < 0 ||
+    from >= order.length ||
+    to < 0 ||
+    to >= order.length
+  )
+    return;
+  const [moved] = order.splice(from, 1);
+  order.splice(to, 0, moved);
+  state.queue = order;
+  state.index = order.indexOf(active);
+  if (!state.shuffle) state.original = [...order];
+}
+
+export function removeQueuedTrack(id: string) {
+  const active = currentTrackId.value;
+  if (!state.queue.includes(id)) return;
+  const nextIndex = state.index;
+  if (id === active) pause();
+  state.queue = state.queue.filter((entry) => entry !== id);
+  state.original = state.original.filter((entry) => entry !== id);
+  state.index =
+    id === active
+      ? Math.max(0, Math.min(nextIndex, state.queue.length - 1))
+      : state.queue.indexOf(active);
+  if (id === active) {
+    state.pos = 0;
+    loaded = "";
+  }
+  syncQueue();
 }
 
 export function clearQueue() {

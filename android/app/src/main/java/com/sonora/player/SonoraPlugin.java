@@ -443,6 +443,31 @@ public class SonoraPlugin extends Plugin {
     return list;
   }
 
+  private void editQueue(Player player, List<String> desired, Map<String, MediaItem> additions) {
+    List<String> existing = new ArrayList<>();
+    for (int i = 0; i < player.getMediaItemCount(); i++)
+      existing.add(player.getMediaItemAt(i).mediaId);
+    // A restored JS session may precede the first native play request.
+    // Only an explicit play request supplies media items for insertion.
+    if (additions.isEmpty() && !new HashSet<>(existing).containsAll(desired)) return;
+    QueueOrder.apply(
+        existing,
+        desired,
+        new QueueOrder.Editor() {
+          public void remove(int index) {
+            player.removeMediaItem(index);
+          }
+
+          public void move(int from, int until, int to) {
+            player.moveMediaItems(from, until, to);
+          }
+
+          public void insert(int index, String id) {
+            player.addMediaItem(index, additions.get(id));
+          }
+        });
+  }
+
   @PluginMethod
   public void play(PluginCall call) {
     getActivity()
@@ -465,17 +490,33 @@ public class SonoraPlugin extends Plugin {
                       Player p = PlaybackService.active.player;
                       if (PlaybackService.active != null)
                         PlaybackService.active.fadeSeconds = call.getInt("fade", 0);
-                      p.setMediaItems(
-                          items(call.getArray("tracks")),
-                          call.getInt("index", 0),
-                          (long) (call.getDouble("position", 0.0) * 1000));
+                      List<MediaItem> queue = items(call.getArray("tracks"));
+                      int index = call.getInt("index", 0);
+                      MediaItem active = p.getCurrentMediaItem();
+                      boolean continuing =
+                          active != null
+                              && active.mediaId.equals(queue.get(index).mediaId)
+                              && p.getPlaybackState() != Player.STATE_ENDED
+                              && p.getPlaybackState() != Player.STATE_IDLE;
+                      if (continuing) {
+                        List<String> order = new ArrayList<>();
+                        Map<String, MediaItem> additions = new HashMap<>();
+                        for (MediaItem item : queue) {
+                          order.add(item.mediaId);
+                          additions.put(item.mediaId, item);
+                        }
+                        editQueue(p, order, additions);
+                      } else {
+                        p.setMediaItems(
+                            queue, index, (long) (call.getDouble("position", 0.0) * 1000));
+                        p.prepare();
+                      }
                       p.setRepeatMode(
                           call.getInt("repeat", 0) == 2
                               ? Player.REPEAT_MODE_ONE
                               : call.getInt("repeat", 0) == 1
                                   ? Player.REPEAT_MODE_ALL
                                   : Player.REPEAT_MODE_OFF);
-                      p.prepare();
                       p.setPlaybackSpeed(call.getDouble("rate", 1.0).floatValue());
                       p.play();
                       new Handler(Looper.getMainLooper())
@@ -529,16 +570,25 @@ public class SonoraPlugin extends Plugin {
                     s.player.clearMediaItems();
                     break;
                   case "queue":
-                    s.player.setMediaItems(
-                        items(call.getArray("tracks")),
-                        call.getInt("index", 0),
-                        (long) (call.getDouble("position", 0.0) * 1000));
+                    JSObject renamed = call.getObject("renamed");
+                    if (renamed != null) {
+                      for (int i = 0; i < s.player.getMediaItemCount(); i++) {
+                        MediaItem item = s.player.getMediaItemAt(i);
+                        if (item.mediaId.equals(renamed.getString("oldId"))) {
+                          String newId = renamed.getString("newId");
+                          s.player.replaceMediaItem(i,item.buildUpon().setMediaId(newId).setUri(newId).build());
+                        }
+                      }
+                    }
+                    JSArray ids = call.getArray("ids");
+                    List<String> order = new ArrayList<>();
+                    for (int i = 0; i < ids.length(); i++) order.add(ids.getString(i));
+                    editQueue(s.player, order, Collections.emptyMap());
                     int r = call.getInt("repeat", 0);
                     s.player.setRepeatMode(
                         r == 2
                             ? Player.REPEAT_MODE_ONE
                             : r == 1 ? Player.REPEAT_MODE_ALL : Player.REPEAT_MODE_OFF);
-                    s.player.prepare();
                     break;
                   case "sleep":
                     s.handler.removeCallbacks(s.stopTimer);
