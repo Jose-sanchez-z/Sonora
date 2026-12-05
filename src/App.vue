@@ -7,9 +7,13 @@ import MiniPlayer from "./components/MiniPlayer.vue";
 import FeaturedTrack from "./components/FeaturedTrack.vue";
 import TrackRow from "./components/TrackRow.vue";
 import { fetchLyrics } from "./services/lyrics";
-import { dominantColor } from "./services/artwork";
+import LyricSearch from "./components/LyricSearch.vue";
+import FullPlayer from "./components/FullPlayer.vue";
+import ExpandedArtwork from "./components/ExpandedArtwork.vue";
+import { backDestination } from "./domain/navigation";
+import { useBackNavigation } from "./composables/useBackNavigation";
 import { validateBackup, matchTrack, applyTrack } from "./services/backup";
-import { ref, computed, watch, onMounted, onUnmounted, nextTick } from "vue";
+import { ref, computed, watch, onMounted, nextTick } from "vue";
 import {
   Search,
   SlidersHorizontal,
@@ -21,19 +25,13 @@ import {
   Mic2,
   Folder,
   Play,
-  Pause,
   Shuffle,
   Download,
-  Heart,
-  SkipBack,
-  SkipForward,
-  ChevronDown,
   ChevronLeft,
   X,
   Clock3,
   Plus,
   Check,
-  MoreVertical,
 } from "lucide-vue-next";
 import {
   demos,
@@ -57,15 +55,12 @@ import {
   init,
   start,
   pause,
-  toggle,
-  step,
-  seek,
   speed,
   sleep,
   equalize,
   syncQueue,
 } from "./services/player";
-import { clock, exportText, visible, parseLyrics } from "./domain/library";
+import { exportText, visible, parseLyrics } from "./domain/library";
 const tabs = ["Canciones", "Playlists", "Álbumes", "Artistas", "Carpetas"],
   icons = [Music2, ListMusic, Disc3, Mic2, Folder];
 const sorts = [
@@ -100,7 +95,7 @@ const tab = ref("Canciones"),
   sheet = ref(""),
   target = ref<any>(),
   full = ref(false),
-  panel = ref<"" | "lyrics" | "queue">(""),
+  panel = ref<"" | "lyrics" | "queue" | "artwork">(""),
   folderInput = ref(),
   backupInput = ref(),
   name = ref(""),
@@ -403,7 +398,7 @@ async function action(a) {
     album: t.album,
     cover: t.cover,
   };
-  sheet.value = a;
+  openChild(a);
 }
 async function remove() {
   const t = target.value;
@@ -511,44 +506,78 @@ const lines = computed(() => parseLyrics(current.value?.lyric)),
       (l) => l.time <= state.pos - (current.value?.offset || 0),
     ),
   );
-let touch = [0, 0];
-function swipe(e, mode) {
-  const dx = e.changedTouches[0].clientX - touch[0],
-    dy = e.changedTouches[0].clientY - touch[1];
-  if (mode === "mini" && dy < -45) full.value = true;
-  if (mode === "full") {
-    if (dy > 60) full.value = false;
-    else if (Math.abs(dx) > 55) step(dx < 0 ? 1 : -1);
-  }
-}
-function touchStart(e) {
-  touch = [e.touches[0].clientX, e.touches[0].clientY];
-}
 function cycleRepeat() {
   state.repeat = (state.repeat + 1) % 3;
   syncQueue();
   tell(["Repetición apagada", "Repetir todo", "Repetir una"][state.repeat]);
 }
-const tone = ref("#302040");
-watch(
-  () => current.value?.cover,
-  async (src) => {
-    tone.value = "#302040";
-    if (src)
-      try {
-        const color = await dominantColor(src);
-        if (current.value?.cover === src) tone.value = color;
-      } catch {}
-  },
-);
-function closePlaybackLayer(event: KeyboardEvent) {
-  if (event.key !== "Escape" || !full.value) return;
-  if (sheet.value) sheet.value = "";
-  else if (panel.value) panel.value = "";
-  else full.value = false;
+const sheetHistory: string[] = [];
+function openChild(name: string) {
+  if (sheet.value) sheetHistory.push(sheet.value);
+  sheet.value = name;
 }
-onMounted(() => window.addEventListener("keydown", closePlaybackLayer));
-onUnmounted(() => window.removeEventListener("keydown", closePlaybackLayer));
+function back() {
+  switch (
+    backDestination({
+      sheet: sheet.value,
+      panel: panel.value,
+      full: full.value,
+      searching: searching.value,
+      collection: group.value || folderPath.value,
+    })
+  ) {
+    case "sheet":
+      sheet.value = sheetHistory.pop() || "";
+      break;
+    case "panel":
+      panel.value = "";
+      break;
+    case "player":
+      full.value = false;
+      break;
+    case "search":
+      searching.value = false;
+      query.value = "";
+      break;
+    case "collection":
+      backGroup();
+      break;
+    default:
+      return false;
+  }
+  return true;
+}
+watch(
+  sheet,
+  (value) => {
+    if (!value) sheetHistory.length = 0;
+  },
+  { flush: "sync" },
+);
+for (const layer of [full, panel, sheet]) {
+  let opener: HTMLElement;
+  watch(
+    () => layer.value,
+    (value, previous) => {
+      if (value && !previous) opener = document.activeElement as HTMLElement;
+      nextTick(() => {
+        if (value) {
+          const dialogs = document.querySelectorAll<HTMLElement>(
+            "[role=dialog]:not([inert])",
+          );
+          dialogs[dialogs.length - 1]
+            ?.querySelector<HTMLElement>("button")
+            ?.focus({ preventScroll: true });
+        } else opener?.focus({ preventScroll: true });
+      });
+    },
+    { flush: "sync" },
+  );
+}
+useBackNavigation(back);
+const origin = computed(
+  () => groupLabel(group.value) || folderPath.value || tab.value,
+);
 onMounted(async () => {
   pending.value = (await db.getItem("pending")) || [];
   await init(demos);
@@ -558,7 +587,7 @@ onMounted(async () => {
 </script>
 <template>
   <div class="shell">
-    <header :inert="full">
+    <header :inert="full || !!sheet">
       <div class="wrap top">
         <a class="brand" href="#" @click.prevent="openTab('Canciones')"
           ><i><AudioLines /></i> Sonora</a
@@ -582,7 +611,7 @@ onMounted(async () => {
         </div>
       </div>
     </header>
-    <main class="wrap" :inert="full">
+    <main class="wrap" :inert="full || !!sheet">
       <div v-if="searching" class="searchbox">
         <Search /><input
           ref="searchInput"
@@ -639,9 +668,9 @@ onMounted(async () => {
         </button>
       </div>
       <div class="actions" v-if="rowView">
-        <button class="primary" @click="start(rows)">
+        <button class="primary" @click="start(rows, null, false, origin)">
           <Play fill="currentColor" />Reproducir todo</button
-        ><button class="outline" @click="start(rows, null, true)">
+        ><button class="outline" @click="start(rows, null, true, origin)">
           <Shuffle />Aleatorio</button
         ><button class="outline export" @click="txt">
           <Download />Exportar .txt
@@ -662,7 +691,7 @@ onMounted(async () => {
           :key="t.id"
           :t="t"
           :i="Number(i)"
-          @play="start(rows, t)"
+          @play="start(rows, t, false, origin)"
           @favorite="favorite(t)"
           @options="select(t)"
         />
@@ -701,107 +730,53 @@ onMounted(async () => {
               ><label>{{ members(g).length }} canciones</label></button
             ><button
               aria-label="Reproducir colección"
-              @click="start(members(g))"
+              @click="start(members(g), null, false, groupLabel(g))"
             >
               <Play />
             </button>
           </article></div
       ></template>
     </main>
-    <MiniPlayer :inert="full" @expand="full = true" @repeat="cycleRepeat" />
-    <section
-      v-if="full && current"
-      class="now-screen"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Reproductor"
-      :inert="!!panel || !!sheet"
-      :style="{ '--tone': tone }"
-    >
-      <div class="now-inner">
-        <button
-          class="now-collapse"
-          aria-label="Minimizar reproductor"
-          @click="full = false"
-        >
-          <ChevronDown />
-        </button>
-        <div
-          class="sleeve"
-          @touchstart="touchStart"
-          @touchend="swipe($event, 'full')"
-        >
-          <img v-if="current.cover" :src="current.cover" alt="" /><Disc3
-            v-else
-          />
-        </div>
-        <div class="now-meta">
-          <div>
-            <h2>{{ current.title }}</h2>
-            <p>{{ current.artist }}</p>
-          </div>
-          <button
-            aria-label="Favorito"
-            :aria-pressed="!!current.favorite"
-            @click="favorite(current)"
-          >
-            <Heart :fill="current.favorite ? 'currentColor' : 'none'" />
-          </button>
-          <button aria-label="Opciones de canción" @click="select(current)">
-            <MoreVertical />
-          </button>
-        </div>
-        <div class="position">
-          <input
-            type="range"
-            aria-label="Posición"
-            min="0"
-            step=".1"
-            :max="current.duration"
-            :value="state.pos"
-            :style="{
-              '--played': (100 * state.pos) / (current.duration || 1) + '%',
-            }"
-            @input="seek(($event.target as HTMLInputElement).value)"
-          />
-          <div>
-            <span>{{ clock(state.pos) }}</span
-            ><span>{{ clock(current.duration) }}</span>
-          </div>
-        </div>
-        <div class="now-controls">
-          <button aria-label="Anterior" @click="step(-1)"><SkipBack /></button
-          ><button
-            class="main-toggle"
-            :aria-label="state.playing ? 'Pausar' : 'Reproducir'"
-            @click="toggle"
-          >
-            <component :is="state.playing ? Pause : Play" /></button
-          ><button aria-label="Siguiente" @click="step(1)">
-            <SkipForward />
-          </button>
-        </div>
-        <div class="now-actions">
-          <button aria-label="Ecualizador" @click="sheet = 'Ecualizador'">
-            <SlidersHorizontal /></button
-          ><button
-            class="open-lyrics"
-            aria-label="Letras"
-            @click="panel = 'lyrics'"
-          >
-            {{ lines[lineIndex]?.text || "Letras" }}</button
-          ><button aria-label="Abrir fila" @click="panel = 'queue'">
-            <ListMusic />
-          </button>
-        </div>
-      </div>
-    </section>
+    <MiniPlayer
+      :inert="full || !!sheet"
+      @expand="full = true"
+      @repeat="cycleRepeat"
+    />
+    <Transition name="expand-player"
+      ><FullPlayer
+        v-if="full && current"
+        :inert="!!panel || !!sheet"
+        :line="
+          lines[lineIndex]?.text ||
+          current.lyric?.split('\n')[0]?.replace(/\[[^\]]*\]/g, '') ||
+          ''
+        "
+        @close="back"
+        @menu="select(current)"
+        @favorite="favorite(current)"
+        @sleep="sheet = menu[4]"
+        @share="
+          target = current;
+          action(menu[2]);
+        "
+        @queue="panel = 'queue'"
+        @lyrics="panel = 'lyrics'"
+        @artwork="panel = 'artwork'"
+    /></Transition>
+    <ExpandedArtwork
+      v-if="full && current && panel === 'artwork'"
+      @close="back"
+    />
     <LyricsSheet
       v-if="full && current && panel === 'lyrics'"
       :inert="!!sheet"
       :lines="lines"
       :active="lineIndex"
-      @close="panel = ''"
+      @close="back"
+      @search="
+        target = current;
+        sheet = 'Buscar letra';
+      "
       @edit="
         target = current;
         manual = current.lyric || '';
@@ -810,17 +785,17 @@ onMounted(async () => {
     />
     <QueueSheet
       v-if="full && current && panel === 'queue'"
-      @close="panel = ''"
+      @close="back"
       @cleared="
         panel = '';
         full = false;
       "
     />
-    <div v-if="sheet" class="backdrop" @click.self="sheet = ''">
+    <div v-if="sheet" class="backdrop" @click.self="back">
       <section class="sheet" role="dialog" :aria-label="sheet">
         <div class="between">
           <h2>{{ sheet }}</h2>
-          <button aria-label="Cerrar" @click="sheet = ''"><X /></button>
+          <button aria-label="Cerrar" @click="back"><X /></button>
         </div>
         <template v-if="sheet === 'Ajustes'"
           ><button @click="scan"><FolderPlus />Re-escanear biblioteca</button
@@ -840,8 +815,9 @@ onMounted(async () => {
             >
               <option v-for="s in [0, 3, 5]" :value="s">{{ s }} s</option>
             </select></label
-          ><button @click="sheet = 'Canciones ocultas'">
+          ><button @click="openChild('Canciones ocultas')">
             Canciones ocultas</button
+          ><button @click="openChild('Ecualizador')">Ecualizador</button
           ><button @click="backup">Exportar respaldo JSON</button
           ><button @click="backupInput.click()">
             Importar respaldo JSON
@@ -966,6 +942,11 @@ onMounted(async () => {
           </p>
           <button @click="remove">Confirmar eliminación</button></template
         >
+        <LyricSearch
+          v-if="sheet === 'Buscar letra'"
+          :track="target"
+          @saved="back"
+        />
         <template v-if="sheet === 'Editar letra'">
           <textarea v-model="manual" rows="10"></textarea
           ><button

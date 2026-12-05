@@ -14,20 +14,18 @@ const props = defineProps<{
   lines: { text: string; time: number }[];
   active: number;
 }>();
-defineEmits(["close", "edit"]);
+defineEmits(["close", "edit", "search"]);
 const body = ref<HTMLElement>(),
   busy = ref(false),
   notice = ref("");
 async function center() {
   await nextTick();
-  body.value
-    ?.querySelector('[aria-current="true"]')
-    ?.scrollIntoView({
-      block: "center",
-      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? "instant"
-        : "smooth",
-    });
+  body.value?.querySelector('[aria-current="true"]')?.scrollIntoView({
+    block: "center",
+    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? "instant"
+      : "smooth",
+  });
 }
 onMounted(center);
 watch(() => [props.active, current.value?.id], center);
@@ -95,6 +93,9 @@ function jump(time: number) {
           <MessageSquareQuote />
           <h2>Sin letras</h2>
           <p role="status">{{ notice }}</p>
+          <button class="manual-search" @click="$emit('search')">
+            Editar búsqueda
+          </button>
         </div>
         <div class="sheet-actions lyric-tools">
           <button aria-label="Agregar letra manualmente" @click="$emit('edit')">

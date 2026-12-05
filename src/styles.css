@@ -4,8 +4,8 @@
 :root {
   color-scheme: dark;
   font-family: "Inter Variable", Inter, "Segoe UI", sans-serif;
-  background: #090a0f;
-  color: #f6f5fa;
+  background: #121212;
+  color: #ffffff;
   font-synthesis: none;
 }
 * {
@@ -41,7 +41,7 @@ button:hover {
 }
 button:focus-visible,
 a:focus-visible {
-  outline: 2px solid #b49aff;
+  outline: 2px solid #1db954;
   outline-offset: 3px;
 }
 svg {
@@ -63,7 +63,7 @@ label,
 .quiet,
 .time,
 .albumcol {
-  color: #aaa8b8;
+  color: #b3b3b3;
 }
 button label {
   cursor: pointer;
@@ -73,8 +73,8 @@ button label {
   margin: auto;
 }
 header {
-  background: #101016;
-  border-bottom: 1px solid #23232c;
+  background: #121212;
+  border-bottom: 1px solid #282828;
 }
 .top,
 .toptools,
@@ -114,7 +114,7 @@ header {
   place-items: center;
   width: 37px;
   height: 37px;
-  background: linear-gradient(135deg, #b98cff, #8656df 62%, #5d51b5);
+  background: linear-gradient(135deg, #55d58a, #236442 62%, #163727);
   border-radius: 12px;
   box-shadow: inset 0 0 1px 1px #ffffff4d;
 }
@@ -138,15 +138,15 @@ header {
 .round,
 .search,
 .outline {
-  border: 1px solid #2c2c37;
-  background: #17171f;
+  border: 1px solid #282828;
+  background: #181818;
   padding: 10px 15px;
 }
 .round {
   padding: 10px;
 }
 .search {
-  color: #aaa7ba;
+  color: #b3b3b3;
 }
 .wrap main,
 main.wrap {
@@ -161,11 +161,11 @@ main.wrap {
 .player small {
   font: 650 10px/1.4 monospace;
   letter-spacing: 1.9px;
-  color: #b59af0;
+  color: #1db954;
 }
 .status {
   display: inline-block;
-  background: #b593ff;
+  background: #1db954;
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -226,14 +226,14 @@ h1 {
 .hero-btn {
   margin-top: 22px;
   border-radius: 25px;
-  background: #f9f4ff;
-  color: #221b2b;
+  background: #ffffff;
+  color: #111111;
   padding: 10px 19px;
   font-size: 13px;
   font-weight: 700;
 }
 .hero-btn:hover {
-  color: #17131c;
+  color: #111111;
 }
 .hero-btn svg,
 .primary svg {
@@ -281,7 +281,7 @@ h1 {
 }
 .label:after {
   content: "";
-  background: #211b27;
+  background: #181818;
   border-radius: 50%;
   width: 11px;
   height: 11px;
@@ -308,7 +308,7 @@ nav {
   display: flex;
   gap: 26px;
   overflow-x: auto;
-  border-bottom: 1px solid #292832;
+  border-bottom: 1px solid #282828;
   margin-top: 18px;
   scrollbar-width: none;
 }
@@ -316,13 +316,13 @@ nav button {
   border-radius: 0;
   white-space: nowrap;
   padding: 15px 3px;
-  color: #9c99ab;
+  color: #b3b3b3;
   font-size: 14px;
   border-bottom: 2px solid transparent;
 }
 nav button.active {
-  color: #bb9aff;
-  border-color: #ab80ff;
+  color: #1db954;
+  border-color: #1db954;
 }
 .section-head {
   margin: 23px 0 14px;
@@ -337,20 +337,20 @@ nav button.active {
 }
 .count {
   font: 12px monospace;
-  background: #24202e;
-  color: #c8b3ee;
+  background: #282828;
+  color: #d6f5e1;
   padding: 3px 8px;
   border-radius: 8px;
 }
 .primary {
-  background: #a77af6;
-  color: #171022;
+  background: #1db954;
+  color: #111111;
   padding: 10px 16px;
   font-size: 13px;
   font-weight: 700;
 }
 .primary:hover {
-  color: #171022;
+  color: #111111;
 }
 .actions {
   margin-bottom: 15px;
@@ -375,8 +375,8 @@ nav button.active {
 .th {
   font: 600 10px monospace;
   letter-spacing: 1.8px;
-  color: #84818f;
-  border-bottom: 1px solid #272631;
+  color: #b3b3b3;
+  border-bottom: 1px solid #282828;
   padding: 7px 6px 9px;
 }
 .th svg {
@@ -384,12 +384,12 @@ nav button.active {
 }
 .track {
   min-height: 65px;
-  border-bottom: 1px solid #1e1e28;
+  border-bottom: 1px solid #282828;
   padding: 6px;
 }
 .num {
   justify-self: start;
-  color: #868390;
+  color: #b3b3b3;
   font: 12px monospace;
 }
 .song {
@@ -423,7 +423,7 @@ nav button.active {
   flex: none;
   width: 44px;
   height: 44px;
-  background: linear-gradient(135deg, #70519a, #33475f);
+  background: linear-gradient(135deg, #236442, #163727);
   background-size: cover;
   background-position: center;
   border-radius: 8px;
@@ -431,16 +431,16 @@ nav button.active {
 }
 .rowtools {
   justify-content: flex-end;
-  color: #aaa6b6;
+  color: #b3b3b3;
 }
 .rowtools button {
   padding: 6px;
 }
 .violet {
-  color: #b083ff;
+  color: #1db954;
 }
 .pink {
-  color: #f98da8;
+  color: #1db954;
 }
 .mobile {
   display: none;
@@ -449,9 +449,9 @@ footer {
   position: fixed;
   bottom: 0;
   inset-inline: 0;
-  background: #15141ded;
+  background: #181818f5;
   backdrop-filter: blur(16px);
-  border-top: 1px solid #34313e;
+  border-top: 1px solid #282828;
   padding-bottom: env(safe-area-inset-bottom);
   z-index: 4;
 }
@@ -469,18 +469,18 @@ footer {
 }
 .circleplay {
   border-radius: 50%;
-  background: #ece5f9;
-  color: #211a2a;
+  background: #ffffff;
+  color: #111111;
   width: 39px;
   height: 39px;
 }
 .circleplay:hover {
-  color: #201a26;
+  color: #111111;
 }
 .progress {
   position: absolute;
   top: 0;
-  background: #b184ff;
+  background: #1db954;
   height: 2px;
 }
 .groups {
@@ -491,7 +491,7 @@ footer {
 }
 .groups article {
   border-radius: 12px;
-  background: #16151e;
+  background: #181818;
   padding: 12px;
 }
 .groups article > button:first-child {
@@ -502,7 +502,7 @@ footer {
 }
 .groupart,
 .bigart {
-  background: linear-gradient(130deg, #6c4c96, #37687a);
+  background: linear-gradient(130deg, #236442, #163727);
   background-size: cover;
   background-position: center;
 }
@@ -523,7 +523,7 @@ footer {
   overflow: auto;
 }
 .player {
-  background: linear-gradient(var(--tone), #101017 80%);
+  background: linear-gradient(var(--tone), #121212 80%);
   padding: 24px;
 }
 .playerbox {
@@ -558,7 +558,7 @@ footer {
 .playerbox input[type="range"],
 .sheet input[type="range"] {
   width: 100%;
-  accent-color: #ad82ff;
+  accent-color: #1db954;
 }
 .backdrop {
   background: #0009;
@@ -570,8 +570,8 @@ footer {
 .sheet {
   width: min(490px, 100%);
   padding: 24px 24px max(24px, env(safe-area-inset-bottom));
-  background: #191821;
-  border: 1px solid #35313e;
+  background: #181818;
+  border: 1px solid #282828;
   border-radius: 18px 18px 0 0;
   max-height: 88vh;
   overflow: auto;
@@ -592,8 +592,8 @@ footer {
 .sheet select,
 .sheet textarea,
 .searchbox {
-  background: #25232e;
-  border: 1px solid #393642;
+  background: #282828;
+  border: 1px solid #282828;
   padding: 9px;
   border-radius: 8px;
 }
@@ -606,8 +606,8 @@ footer {
   bottom: 95px;
   left: 50%;
   transform: translateX(-50%);
-  background: #e6ddf6;
-  color: #20172a;
+  background: #d6f5e1;
+  color: #111111;
   padding: 12px 18px;
   border-radius: 12px;
   z-index: 10;
@@ -628,7 +628,7 @@ footer {
 }
 .song em {
   font: 8px monospace;
-  color: #ceadff;
+  color: #d6f5e1;
 }
 .time {
   font-variant-numeric: tabular-nums;

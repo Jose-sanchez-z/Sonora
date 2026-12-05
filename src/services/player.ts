@@ -11,6 +11,7 @@ export const settings = reactive({
   bands: [0, 0, 0, 0, 0],
 });
 export const state = reactive({
+  origin: "Biblioteca",
   queue: [] as string[],
   original: [] as string[],
   index: 0,
@@ -70,7 +71,14 @@ export async function init(demos) {
   ready = true;
   watch([tracks, lists, settings], save, { deep: true });
   watch(
-    () => [state.queue, state.index, state.rate, state.shuffle, state.repeat],
+    () => [
+      state.queue,
+      state.index,
+      state.rate,
+      state.shuffle,
+      state.repeat,
+      state.origin,
+    ],
     session,
     { deep: true },
   );
@@ -346,8 +354,9 @@ export function step(n) {
   if (state.queue.length)
     play((state.index + n + state.queue.length) % state.queue.length);
 }
-export function start(items, selected?, random = false) {
+export function start(items, selected?, random = false, origin = "Biblioteca") {
   if (!items.length) return;
+  state.origin = origin;
   state.shuffle = random;
   state.original = items.map((x) => x.id);
   state.queue = (random ? mix(items) : items).map((x) => x.id);

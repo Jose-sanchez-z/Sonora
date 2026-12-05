@@ -30,3 +30,25 @@ export async function fetchLyrics(t, manual = false) {
     return "No se pudo completar la búsqueda";
   }
 }
+
+export interface LyricMatch {
+  id: number;
+  trackName: string;
+  artistName: string;
+  syncedLyrics: string | null;
+  plainLyrics: string | null;
+}
+export async function searchLyrics(
+  title: string,
+  artist: string,
+  signal: AbortSignal,
+): Promise<LyricMatch[]> {
+  const params = new URLSearchParams({ track_name: title });
+  if (artist) params.set("artist_name", artist);
+  const res = await fetch("https://lrclib.net/api/search?" + params, {
+    signal,
+  });
+  if (!res.ok) throw new Error("Búsqueda no disponible");
+  const rows: LyricMatch[] = await res.json();
+  return rows.filter((r) => r.syncedLyrics || r.plainLyrics);
+}

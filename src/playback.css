@@ -5,15 +5,11 @@
   z-index: 5;
   overflow-y: auto;
   overscroll-behavior: contain;
-  color: #eeecf5;
-  background: #090a0f;
+  color: #ffffff;
+  background: #121212;
 }
 .now-screen {
-  background: linear-gradient(
-    165deg,
-    color-mix(in srgb, var(--tone) 26%, #090a0f),
-    #090a0f 72%
-  );
+  background: #121212;
 }
 .now-inner,
 .detail-inner {
@@ -36,7 +32,7 @@
 .now-collapse,
 .close-panel {
   align-self: center;
-  color: #a8a4b6;
+  color: #b3b3b3;
   width: 54px;
 }
 .sleeve {
@@ -47,7 +43,7 @@
   overflow: hidden;
   display: grid;
   place-items: center;
-  background: linear-gradient(145deg, #523c84, #1d4354);
+  background: linear-gradient(145deg, #224a34, #163222);
   box-shadow: 0 14px 42px #0006;
 }
 .sleeve img {
@@ -58,7 +54,7 @@
 .sleeve svg {
   width: 34%;
   height: 34%;
-  color: #d3c7eb;
+  color: #cbe8d7;
 }
 .now-meta,
 .compact-track,
@@ -89,7 +85,7 @@
 }
 .now-meta p,
 .track-caption span {
-  color: #aaa7b9;
+  color: #b3b3b3;
 }
 .now-meta button,
 .compact-track button,
@@ -97,10 +93,10 @@
 .handle,
 .now-actions > button {
   min-width: 44px;
-  color: #bbb6cb;
+  color: #b3b3b3;
 }
 .now-meta button[aria-pressed="true"] {
-  color: #b796ff;
+  color: #1db954;
 }
 .position {
   margin: 16px 0 6px;
@@ -116,8 +112,8 @@
   height: 3px;
   background: linear-gradient(
     to right,
-    #a285fa var(--played),
-    #353241 var(--played)
+    #ffffff var(--played),
+    #575757 var(--played)
   );
   border-radius: 4px;
 }
@@ -125,23 +121,23 @@
   appearance: none;
   width: 13px;
   height: 13px;
-  background: #c8adff;
+  background: #ffffff;
   border-radius: 50%;
   margin-top: -5px;
 }
 .position input::-moz-range-track {
   height: 3px;
-  background: #34313f;
+  background: #575757;
 }
 .position input::-moz-range-thumb {
-  background: #c8adff;
+  background: #ffffff;
   border: 0;
 }
 .position > div {
   display: flex;
   justify-content: space-between;
   font-size: 12px;
-  color: #a6a2b1;
+  color: #b3b3b3;
   font-variant-numeric: tabular-nums;
 }
 .now-controls {
@@ -151,12 +147,11 @@
 }
 .now-controls button {
   width: 52px;
-  color: #c6aaff;
+  color: #ffffff;
 }
 .now-controls svg {
   width: 25px;
   height: 25px;
-  fill: currentColor;
 }
 .now-controls .main-toggle {
   width: 68px;
@@ -164,7 +159,7 @@
   border-radius: 50%;
   color: #160e26;
   background: linear-gradient(140deg, #ceb4ff, #a178fa);
-  box-shadow: 0 6px 26px #8b5cf62a;
+  box-shadow: 0 6px 26px #1db9542a;
 }
 .now-actions {
   border-top: 1px solid #282632;
@@ -182,7 +177,7 @@
 }
 .detail-panel {
   z-index: 6;
-  background: #090a0f;
+  background: #121212;
   overflow: hidden;
 }
 .detail-inner {
@@ -225,7 +220,7 @@
 .head-progress i {
   display: block;
   height: 100%;
-  background: linear-gradient(90deg, #8b5cf6, #06b6d4);
+  background: linear-gradient(90deg, #1db954, #73e59b);
 }
 .close-panel {
   min-height: 36px !important;
@@ -244,13 +239,13 @@
   display: block;
   text-align: left;
   padding: 10px 0;
-  color: #8e899b;
+  color: #b3b3b3;
   font-size: clamp(20px, 5vw, 27px);
   line-height: 1.4;
   font-weight: 650;
 }
 .verses button[aria-current="true"] {
-  color: #c7acff;
+  color: #ffffff;
 }
 .verses p {
   white-space: pre-wrap;
@@ -267,7 +262,7 @@
   width: 62px;
   height: 62px;
   stroke-width: 1.25;
-  color: #9b85be;
+  color: #b3b3b3;
 }
 .no-lyrics h2,
 .queue-heading h2 {
@@ -287,8 +282,8 @@
 }
 .sheet-actions button,
 .mode-bar button {
-  background: #13151f;
-  border: 1px solid #302c3d;
+  background: #181818;
+  border: 1px solid #333333;
   border-radius: 28px;
   padding: 0 15px;
 }
@@ -305,8 +300,8 @@
   height: 54px;
 }
 .lyric-tools button:last-child {
-  background: #ba96ff;
-  color: #190e2a;
+  background: #1db954;
+  color: #121212;
 }
 .queue-heading {
   padding: 12px 0;
@@ -322,7 +317,7 @@
   padding: 8px 0;
 }
 .queue-row.dragging {
-  background: #201a2d;
+  background: #282828;
 }
 .queued-song {
   flex: 1;
@@ -336,7 +331,7 @@
   flex: none;
   display: grid;
   place-items: center;
-  background: #322c42;
+  background: #282828;
   overflow: hidden;
 }
 .queue-cover img {
@@ -345,12 +340,12 @@
   object-fit: cover;
 }
 .queue-row[aria-current="true"] strong {
-  color: #c5a5ff;
+  color: #1db954;
 }
 .queue-row em {
   font: 700 8px monospace;
   letter-spacing: 0.07em;
-  color: #c4adf6;
+  color: #81dca0;
 }
 .handle {
   touch-action: none;
@@ -368,7 +363,7 @@
 .meters i {
   width: 3px;
   height: 18px;
-  background: #e4d4ff;
+  background: #94ffc0;
   animation: beat 0.65s ease-in-out infinite alternate;
 }
 .meters i:nth-child(2) {
@@ -389,7 +384,177 @@
   padding: 0 6px;
 }
 .mode-bar button[aria-pressed="true"] {
-  background: #302040;
-  color: #d4baff;
-  border-color: #8b5cf6;
+  background: #163021;
+  color: #76e69d;
+  border-color: #1db954;
+}
+.player-heading {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0 18px;
+}
+.player-heading div {
+  text-align: center;
+  display: grid;
+}
+.player-heading small {
+  font-size: 11px;
+  color: #b3b3b3;
+}
+.player-heading strong {
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.player-heading button:first-child {
+  background: #282828;
+  border-radius: 50%;
+}
+.now-inner {
+  max-width: 480px;
+  gap: 0;
+}
+.now-inner .sleeve {
+  width: 100%;
+  border-radius: 12px;
+}
+.sleeve strong,
+.art-stage > strong {
+  font-size: clamp(3rem, 22vw, 8rem);
+}
+.next-up {
+  font-size: 12px;
+  color: #b3b3b3;
+  margin: 18px 0 0;
+}
+.next-up span {
+  color: #dedede;
+}
+.now-meta {
+  margin-top: 12px;
+}
+.now-meta button svg {
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  padding: 2px;
+  width: 25px;
+  height: 25px;
+}
+.now-meta button[aria-pressed="true"] svg {
+  background: #1db954;
+  color: #101010;
+  border-color: #1db954;
+}
+.now-controls {
+  justify-content: space-between;
+  gap: 2px;
+  padding: 8px 0;
+}
+.now-controls svg {
+  fill: none;
+}
+.now-controls svg[fill="currentColor"],
+.now-controls .main-toggle svg {
+  fill: currentColor;
+}
+.now-controls .main-toggle {
+  width: 68px;
+  height: 68px;
+  color: #121212;
+  background: white;
+  box-shadow: none;
+}
+.now-controls button[aria-pressed="true"] {
+  color: #1db954;
+}
+.now-actions {
+  border: 0;
+  padding: 8px 0;
+}
+.lyrics-preview {
+  background: #21432e;
+  color: white;
+  width: 100%;
+  text-align: left;
+  display: flex;
+  justify-content: space-between;
+  padding: 16px 18px;
+  border-radius: 14px;
+  gap: 12px;
+}
+.lyrics-preview > span {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.lyrics-preview strong {
+  font-size: 14px;
+}
+.lyrics-preview span span {
+  font-size: 18px;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.art-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 24px;
+}
+.art-stage img {
+  max-height: 75dvh;
+  object-fit: contain;
+  max-width: 100%;
+}
+.art-stage button {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  width: 48px;
+  height: 48px;
+  background: #282828;
+  border-radius: 50%;
+}
+.manual-search {
+  color: #7ae29e;
+}
+.lyric-search label {
+  display: grid;
+  gap: 5px;
+}
+.lyric-match {
+  display: grid;
+  justify-content: start;
+  text-align: left;
+}
+.lyric-match span {
+  color: #b3b3b3;
+}
+.expand-player-enter-active,
+.expand-player-leave-active {
+  transition:
+    transform 0.22s ease,
+    opacity 0.2s;
+}
+.expand-player-enter-from,
+.expand-player-leave-to {
+  transform: translateY(12%);
+  opacity: 0;
+}
+
+body:has(.now-screen),
+body:has(.backdrop) {
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .expand-player-enter-active,
+  .expand-player-leave-active {
+    transition: none;
+  }
 }

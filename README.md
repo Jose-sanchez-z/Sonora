@@ -17,3 +17,5 @@ MediaStore indexa la música accesible tras conceder el permiso. En Ajustes, **E
 Los cambios de etiquetas, favoritos y carátulas se guardan en la biblioteca. Un respaldo JSON conserva la organización, estadísticas, letras y ajustes. Las exportaciones de canciones y playlists utilizan UTF-8 y una línea por pista en formato `Artista - Título`. El respaldo requiere volver a disponer de los archivos de música al cambiar de dispositivo.
 
 La letra local tiene prioridad. Para pistas sin letra guardada, Sonora consulta LRCLIB con los metadatos de la canción. El reproductor permite editar LRC, ajustar su desfase, cambiar la velocidad, programar un temporizador, gestionar la cola y ajustar cinco bandas de ecualización.
+
+En Android, el botón Atrás cierra primero la hoja o el editor activo. Desde el reproductor expandido vuelve a la biblioteca. Desde la raíz minimiza Sonora y permite continuar la reproducción con la pantalla bloqueada.

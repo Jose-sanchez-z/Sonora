@@ -23,7 +23,7 @@ jobs:
       - run: npm test && npm run typecheck && npm run build
       - run: test -d android || npx cap add android
       - run: npm run android:prepare
-      - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
+      - run: cd android && chmod +x gradlew && ./gradlew testDebugUnitTest assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: Sonora-APK
