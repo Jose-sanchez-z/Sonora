@@ -494,6 +494,9 @@ public class SonoraPlugin extends Plugin {
                   case "eq":
                     s.bands(call.getArray("bands"));
                     break;
+                  case "clearQueue":
+                    s.player.clearMediaItems();
+                    break;
                   case "queue":
                     s.player.setMediaItems(
                         items(call.getArray("tracks")),

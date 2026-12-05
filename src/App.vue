@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { Capacitor } from "@capacitor/core";
+import LyricsSheet from "./components/LyricsSheet.vue";
+import QueueSheet from "./components/QueueSheet.vue";
+import "./playback.css";
 import MiniPlayer from "./components/MiniPlayer.vue";
 import FeaturedTrack from "./components/FeaturedTrack.vue";
 import TrackRow from "./components/TrackRow.vue";
 import { fetchLyrics } from "./services/lyrics";
 import { dominantColor } from "./services/artwork";
 import { validateBackup, matchTrack, applyTrack } from "./services/backup";
-import { ref, computed, watch, onMounted, nextTick } from "vue";
+import { ref, computed, watch, onMounted, onUnmounted, nextTick } from "vue";
 import {
   Search,
   SlidersHorizontal,
@@ -22,20 +25,15 @@ import {
   Shuffle,
   Download,
   Heart,
-  Ellipsis,
   SkipBack,
   SkipForward,
-  Repeat,
   ChevronDown,
   ChevronLeft,
   X,
   Clock3,
-  ListOrdered,
   Plus,
   Check,
-  ArrowUp,
-  ArrowDown,
-  AlignLeft,
+  MoreVertical,
 } from "lucide-vue-next";
 import {
   demos,
@@ -58,12 +56,10 @@ import {
   tell,
   init,
   start,
-  play,
   pause,
   toggle,
   step,
   seek,
-  shuffle,
   speed,
   sleep,
   equalize,
@@ -104,7 +100,7 @@ const tab = ref("Canciones"),
   sheet = ref(""),
   target = ref<any>(),
   full = ref(false),
-  lyrics = ref(false),
+  panel = ref<"" | "lyrics" | "queue">(""),
   folderInput = ref(),
   backupInput = ref(),
   name = ref(""),
@@ -515,13 +511,6 @@ const lines = computed(() => parseLyrics(current.value?.lyric)),
       (l) => l.time <= state.pos - (current.value?.offset || 0),
     ),
   );
-watch(lineIndex, () =>
-  nextTick(() =>
-    document
-      .querySelector(".line.active")
-      ?.scrollIntoView({ block: "center", behavior: "smooth" }),
-  ),
-);
 let touch = [0, 0];
 function swipe(e, mode) {
   const dx = e.changedTouches[0].clientX - touch[0],
@@ -534,19 +523,6 @@ function swipe(e, mode) {
 }
 function touchStart(e) {
   touch = [e.touches[0].clientX, e.touches[0].clientY];
-}
-function queueEdit(i, delta) {
-  const id = current.value?.id;
-  if (delta === 0) {
-    if (state.queue.length === 1 || state.queue[i] === id)
-      return tell("La pista está en reproducción");
-    state.queue.splice(i, 1);
-  } else if (i + delta >= 0 && i + delta < state.queue.length) {
-    const [v] = state.queue.splice(i, 1);
-    state.queue.splice(i + delta, 0, v);
-  }
-  state.index = state.queue.indexOf(id);
-  syncQueue();
 }
 function cycleRepeat() {
   state.repeat = (state.repeat + 1) % 3;
@@ -565,6 +541,14 @@ watch(
       } catch {}
   },
 );
+function closePlaybackLayer(event: KeyboardEvent) {
+  if (event.key !== "Escape" || !full.value) return;
+  if (sheet.value) sheet.value = "";
+  else if (panel.value) panel.value = "";
+  else full.value = false;
+}
+onMounted(() => window.addEventListener("keydown", closePlaybackLayer));
+onUnmounted(() => window.removeEventListener("keydown", closePlaybackLayer));
 onMounted(async () => {
   pending.value = (await db.getItem("pending")) || [];
   await init(demos);
@@ -574,7 +558,7 @@ onMounted(async () => {
 </script>
 <template>
   <div class="shell">
-    <header>
+    <header :inert="full">
       <div class="wrap top">
         <a class="brand" href="#" @click.prevent="openTab('Canciones')"
           ><i><AudioLines /></i> Sonora</a
@@ -598,7 +582,7 @@ onMounted(async () => {
         </div>
       </div>
     </header>
-    <main class="wrap">
+    <main class="wrap" :inert="full">
       <div v-if="searching" class="searchbox">
         <Search /><input
           ref="searchInput"
@@ -724,97 +708,114 @@ onMounted(async () => {
           </article></div
       ></template>
     </main>
-    <MiniPlayer @expand="full = true" @repeat="cycleRepeat" />
+    <MiniPlayer :inert="full" @expand="full = true" @repeat="cycleRepeat" />
     <section
       v-if="full && current"
-      class="overlay player"
+      class="now-screen"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Reproductor"
+      :inert="!!panel || !!sheet"
       :style="{ '--tone': tone }"
     >
-      <div class="playerbox">
-        <div class="between">
-          <button aria-label="Minimizar" @click="full = false">
-            <ChevronDown /></button
-          ><small>REPRODUCCIÓN ACTUAL</small
-          ><button @click="select(current)"><Ellipsis /></button>
-        </div>
+      <div class="now-inner">
+        <button
+          class="now-collapse"
+          aria-label="Minimizar reproductor"
+          @click="full = false"
+        >
+          <ChevronDown />
+        </button>
         <div
-          v-if="!lyrics"
-          class="bigart"
-          :style="{ backgroundImage: 'url(' + current.cover + ')' }"
+          class="sleeve"
           @touchstart="touchStart"
           @touchend="swipe($event, 'full')"
-        ></div>
-        <div v-else class="lyricbox">
-          <template v-if="lines.length"
-            ><p
-              v-for="(l, i) in lines"
-              class="line"
-              :class="{ active: i === lineIndex }"
-            >
-              {{ l.text }}
-            </p></template
-          >
-          <p v-else>
-            {{
-              current.lyric ||
-              (current.instrumental ? "Instrumental" : "Sin letra guardada")
-            }}
-          </p>
+        >
+          <img v-if="current.cover" :src="current.cover" alt="" /><Disc3
+            v-else
+          />
         </div>
-        <div class="between">
+        <div class="now-meta">
           <div>
             <h2>{{ current.title }}</h2>
-            <label>{{ current.artist }} · {{ current.album }}</label>
+            <p>{{ current.artist }}</p>
           </div>
-          <button @click="favorite(current)">
+          <button
+            aria-label="Favorito"
+            :aria-pressed="!!current.favorite"
+            @click="favorite(current)"
+          >
             <Heart :fill="current.favorite ? 'currentColor' : 'none'" />
           </button>
-        </div>
-        <input
-          type="range"
-          aria-label="Posición"
-          :max="current.duration"
-          :value="state.pos"
-          step=".1"
-          @input="seek(($event.target as HTMLInputElement).value)"
-        />
-        <div class="between">
-          <label>{{ clock(state.pos) }}</label
-          ><label>{{ clock(current.duration) }}</label>
-        </div>
-        <div class="controls">
-          <button :class="{ violet: state.shuffle }" @click="shuffle">
-            <Shuffle /></button
-          ><button @click="step(-1)"><SkipBack /></button
-          ><button class="circleplay" @click="toggle">
-            <component :is="state.playing ? Pause : Play" /></button
-          ><button @click="step(1)"><SkipForward /></button
-          ><button :class="{ violet: state.repeat }" @click="cycleRepeat">
-            <Repeat />
+          <button aria-label="Opciones de canción" @click="select(current)">
+            <MoreVertical />
           </button>
         </div>
-        <div class="between">
-          <button @click="sheet = 'Ecualizador'"><SlidersHorizontal /></button
-          ><button @click="lyrics = !lyrics"><AlignLeft /> Letras</button
-          ><button @click="sheet = 'A continuación'"><ListOrdered /></button>
+        <div class="position">
+          <input
+            type="range"
+            aria-label="Posición"
+            min="0"
+            step=".1"
+            :max="current.duration"
+            :value="state.pos"
+            :style="{
+              '--played': (100 * state.pos) / (current.duration || 1) + '%',
+            }"
+            @input="seek(($event.target as HTMLInputElement).value)"
+          />
+          <div>
+            <span>{{ clock(state.pos) }}</span
+            ><span>{{ clock(current.duration) }}</span>
+          </div>
         </div>
-        <div v-if="lyrics" class="actions">
-          <button
-            v-for="d in [-0.5, 0.5]"
-            @click="current.offset = (current.offset || 0) + d"
-          >
-            {{ d > 0 ? "+" : "" }}{{ d }}s</button
+        <div class="now-controls">
+          <button aria-label="Anterior" @click="step(-1)"><SkipBack /></button
           ><button
-            @click="
-              manual = current.lyric || '';
-              sheet = 'Editar letra';
-            "
+            class="main-toggle"
+            :aria-label="state.playing ? 'Pausar' : 'Reproducir'"
+            @click="toggle"
           >
-            Editar / Pegar letra manual
+            <component :is="state.playing ? Pause : Play" /></button
+          ><button aria-label="Siguiente" @click="step(1)">
+            <SkipForward />
+          </button>
+        </div>
+        <div class="now-actions">
+          <button aria-label="Ecualizador" @click="sheet = 'Ecualizador'">
+            <SlidersHorizontal /></button
+          ><button
+            class="open-lyrics"
+            aria-label="Letras"
+            @click="panel = 'lyrics'"
+          >
+            {{ lines[lineIndex]?.text || "Letras" }}</button
+          ><button aria-label="Abrir fila" @click="panel = 'queue'">
+            <ListMusic />
           </button>
         </div>
       </div>
     </section>
+    <LyricsSheet
+      v-if="full && current && panel === 'lyrics'"
+      :inert="!!sheet"
+      :lines="lines"
+      :active="lineIndex"
+      @close="panel = ''"
+      @edit="
+        target = current;
+        manual = current.lyric || '';
+        sheet = 'Editar letra';
+      "
+    />
+    <QueueSheet
+      v-if="full && current && panel === 'queue'"
+      @close="panel = ''"
+      @cleared="
+        panel = '';
+        full = false;
+      "
+    />
     <div v-if="sheet" class="backdrop" @click.self="sheet = ''">
       <section class="sheet" role="dialog" :aria-label="sheet">
         <div class="between">
@@ -969,8 +970,8 @@ onMounted(async () => {
           <textarea v-model="manual" rows="10"></textarea
           ><button
             @click="
-              current.lyric = manual;
-              current.manualLyric = true;
+              target.lyric = manual;
+              target.manualLyric = true;
               sheet = '';
             "
           >
@@ -1001,17 +1002,6 @@ onMounted(async () => {
               max="12"
               v-model.number="settings.bands[i]"
               @input="equalize" /></label
-        ></template>
-        <template v-if="sheet === 'A continuación'"
-          ><div class="between" v-for="(id, i) in state.queue">
-            <button @click="play(i)">
-              {{ tracks.find((t) => t.id === id)?.title }}
-            </button>
-            <div>
-              <button @click="queueEdit(i, -1)"><ArrowUp /></button
-              ><button @click="queueEdit(i, 1)"><ArrowDown /></button
-              ><button @click="queueEdit(i, 0)"><X /></button>
-            </div></div
         ></template>
       </section>
     </div>

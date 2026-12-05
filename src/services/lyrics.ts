@@ -1,7 +1,7 @@
 let request: AbortController;
-export async function fetchLyrics(t) {
+export async function fetchLyrics(t, manual = false) {
   request?.abort();
-  if (!t || t.demo || t.lyric || t.instrumental) return;
+  if (!t || t.lyric || (!manual && (t.demo || t.instrumental))) return;
   request = new AbortController();
   try {
     const params = new URLSearchParams({
@@ -17,6 +17,16 @@ export async function fetchLyrics(t) {
       const d = await res.json();
       if (!t.lyric) t.lyric = d.syncedLyrics || d.plainLyrics || "";
       t.instrumental = d.instrumental;
+      return t.lyric
+        ? ""
+        : d.instrumental
+          ? "Pista instrumental"
+          : "Letra no disponible";
     }
-  } catch {}
+    return res.status === 404
+      ? "Letra no encontrada"
+      : "No se pudo consultar LRCLIB";
+  } catch {
+    return "No se pudo completar la búsqueda";
+  }
 }

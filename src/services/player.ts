@@ -264,7 +264,7 @@ export async function play(index = state.index, position = 0, fade = false) {
           return;
         }
         if (!transitioning) {
-          if (state.repeat === 2) play(index);
+          if (state.repeat === 2) play(state.index);
           else if (advance() >= 0) play(advance());
         }
       };
@@ -376,4 +376,20 @@ export function syncQueue() {
       position: state.pos,
       repeat: state.repeat,
     });
+}
+
+export function clearQueue() {
+  pause();
+  if (native) bridge.control({ action: "clearQueue" });
+  else if (audio) {
+    dispose(audio);
+    audio = undefined;
+  }
+  loaded = "";
+  state.queue = [];
+  state.original = [];
+  state.index = 0;
+  state.pos = 0;
+  state.shuffle = false;
+  session();
 }
