@@ -231,7 +231,8 @@ fun SonoraScreen(vm: MusicModel) {
     val byId = remember(all) { all.associateBy { it.id } }
     val playing = byId[state.current?.song]
     val stack = vm.stack
-    val page = stack.last()
+    // The notification can open the activity before Room and Media3 have reconnected.
+    val page = if (stack.last() == "Reproductor" && playing == null) "Inicio" else stack.last()
     val back = {
         if (stack.size > 1) stack.removeAt(stack.lastIndex)
         Unit

@@ -2,7 +2,9 @@
 
 package com.sonora.player.player
 
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Virtualizer
 import android.os.SystemClock.elapsedRealtime
@@ -105,7 +107,21 @@ class PlaybackService : MediaSessionService(), Player.Listener {
                     )
                 }
             }
-        session = MediaSession.Builder(this, main).setCallback(callback).build()
+        // Resolve the current song from the live session, even if the track changes before the tap.
+        val openPlayer =
+            PendingIntent.getActivity(
+                this,
+                0,
+                Intent(this, MainActivity::class.java)
+                    .setAction(MainActivity.OPEN_PLAYER)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+        session =
+            MediaSession.Builder(this, main)
+                .setCallback(callback)
+                .setSessionActivity(openPlayer)
+                .build()
         main.addListener(this)
         scope.launch {
             val saved = app.db.snapshot()?.let { runCatching { decode(it) }.getOrNull() }

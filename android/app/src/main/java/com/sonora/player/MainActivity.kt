@@ -1,6 +1,7 @@
 package com.sonora.player
 
 import android.content.ComponentName
+import android.content.Intent
 import android.database.ContentObserver
 import android.net.Uri
 import android.os.Bundle
@@ -23,6 +24,10 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        const val OPEN_PLAYER = "com.sonora.player.OPEN_PLAYER"
+    }
+
     private val vm by viewModels<MusicModel>()
     private val controller = lazy {
         MediaController.Builder(
@@ -38,6 +43,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK),
         )
+        if (savedInstanceState == null) handleIntent(intent)
         setContent { SonoraScreen(vm) }
         window.decorView.doOnPreDraw { view ->
             view.post {
@@ -51,6 +57,17 @@ class MainActivity : ComponentActivity() {
                     mainExecutor,
                 )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent) {
+        if (intent.action == OPEN_PLAYER && vm.stack.last() != "Reproductor") {
+            vm.stack.add("Reproductor")
         }
     }
 
