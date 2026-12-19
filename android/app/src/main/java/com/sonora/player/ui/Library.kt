@@ -108,6 +108,58 @@ fun AddDialog(a: Actions, s: Song, close: () -> Unit) {
 }
 
 @Composable
+private fun SongsHeader(sort: HomeSort, choose: (HomeSort) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    fun select(value: HomeSort) {
+        expanded = false
+        choose(value)
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Heading("Canciones")
+        Spacer(Modifier.weight(1f))
+        Box {
+            TextButton({ expanded = true }) {
+                Icon(
+                    if (sort.descending) Icons.Rounded.ArrowDownward else Icons.Rounded.ArrowUpward,
+                    if (sort.descending) "Orden descendente" else "Orden ascendente",
+                    Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(if (sort.field == SongField.ADDED) "Fecha" else sort.field.label)
+            }
+            DropdownMenu(expanded, { expanded = false }, containerColor = panel) {
+                SongField.entries.forEach { field ->
+                    DropdownMenuItem(
+                        text = { Text(field.label) },
+                        onClick = { select(if (field == sort.field) sort else HomeSort(field)) },
+                        leadingIcon = { RadioButton(field == sort.field, onClick = null) },
+                    )
+                }
+                HorizontalDivider()
+                val date = sort.field == SongField.ADDED
+                listOf(false, true).forEach { down ->
+                    val direction = if (down) "Descendente ↓" else "Ascendente ↑"
+                    val detail =
+                        if (date) {
+                            if (down) "Recientes primero" else "Antiguas primero"
+                        } else if (down) "Z–A" else "A–Z"
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(direction)
+                                Label(detail, true)
+                            }
+                        },
+                        onClick = { select(sort.copy(descending = down)) },
+                        leadingIcon = { RadioButton(down == sort.descending, onClick = null) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun LibraryScreen(a: Actions, page: String) {
     val vm = a.vm
     val query by vm.query.collectAsStateWithLifecycle()
@@ -128,6 +180,7 @@ fun LibraryScreen(a: Actions, page: String) {
             "Ocultas",
         )
     var category by vm.category
+    val homeSort = remember(a.prefs[HomeSort.KEY]) { HomeSort.decode(a.prefs[HomeSort.KEY]) }
     var sort by rememberSaveable { mutableStateOf("Título") }
     var create by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
@@ -165,7 +218,7 @@ fun LibraryScreen(a: Actions, page: String) {
         }
     var exact by remember { mutableStateOf<Set<String>?>(null) }
     val rows =
-        remember(visible, page, sort, matches, query, list, lyricIds, exact) {
+        remember(visible, page, sort, homeSort, matches, query, list, lyricIds, exact) {
             val ordered =
                 when (sort) {
                     "Duración" -> visible.sortedByDescending { it.duration }
@@ -175,6 +228,7 @@ fun LibraryScreen(a: Actions, page: String) {
                     else -> visible
                 }
             when (type) {
+                "Inicio" -> homeSort.sorted(visible)
                 "Buscar" ->
                     if (query.isBlank()) emptyList() else ordered.filter { it.id in matches }
                 "Favoritas" -> ordered.filter { a.personal(it).favorite }
@@ -260,7 +314,7 @@ fun LibraryScreen(a: Actions, page: String) {
                         items(recent) { s ->
                             Column(
                                 Modifier.width(142.dp).clickable {
-                                    a.player?.start(visible, visible.indexOf(s), "Biblioteca")
+                                    a.player?.start(rows, rows.indexOf(s), "Biblioteca")
                                 }
                             ) {
                                 Cover(s, Modifier.size(142.dp))
@@ -297,7 +351,8 @@ fun LibraryScreen(a: Actions, page: String) {
                         }
                     }
                 }
-                Heading(if (page == "Inicio") "Canciones" else "Tu top")
+                if (page == "Inicio") SongsHeader(homeSort) { a.app.set(HomeSort.KEY, it.encode()) }
+                else Heading("Tu top")
             }
         if (groupedPage) {
             if (category == "Playlists")

@@ -4,6 +4,8 @@ import android.content.ContentValues
 import android.media.MediaMetadataRetriever
 import android.provider.MediaStore
 import android.provider.MediaStore.Audio.Media as Audio
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.platform.app.InstrumentationRegistry
 import com.sonora.player.data.*
 import kotlinx.coroutines.flow.first
@@ -12,6 +14,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StorageTest {
+    @Test
+    fun homeOrderIsStoredInDataStore() = runBlocking {
+        val app =
+            InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Sonora
+        val key = stringPreferencesKey(HomeSort.KEY)
+        val before = app.preferences.data.first()[key]
+        try {
+            val choice = HomeSort(SongField.ADDED, false)
+            app.set(HomeSort.KEY, choice.encode()).join()
+            assertEquals(choice, HomeSort.decode(app.preferences.data.first()[key]))
+        } finally {
+            app.preferences.edit { prefs ->
+                if (before == null) prefs.remove(key) else prefs[key] = before
+            }
+        }
+    }
+
     @Test
     fun permanentEditAndIndex() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -73,7 +92,13 @@ class StorageTest {
             app.scan()
             assertEquals(song.id, app.db.at(uri.toString())!!.id)
             assertTrue(app.db.person(song.id)!!.favorite)
-            app.saveLyrics(Lyrics(song.id, "[00:01.20]En la montaña", true))
+            val chosen =
+                Lrclib.parse(
+                        """[{"syncedLyrics":"[00:01.20]En la montaña","plainLyrics":"En la montaña"}]"""
+                    )
+                    .single()
+            app.saveLyrics(Lyrics(song.id, chosen.body, true))
+            assertEquals(Lyrics(song.id, "[00:01.20]En la montaña", true), app.db.lyrics(song.id))
             assertTrue(song.id in app.db.find("montana*").first())
         } finally {
             resolver.delete(uri, null, null)

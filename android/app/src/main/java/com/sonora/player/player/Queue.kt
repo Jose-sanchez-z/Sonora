@@ -39,10 +39,14 @@ data class SessionState(
 fun decode(text: String): SessionState {
     val json = JSONObject(text)
     val array = json.getJSONArray("queue")
+    val keys = mutableSetOf<String>()
     val items =
         List(array.length()) {
             val e = array.getJSONArray(it)
-            Entry(e.getString(0), e.getString(1), e.getInt(2), e.getBoolean(3), e.getString(4))
+            val key =
+                e.optString(4).takeIf { it.isNotBlank() && keys.add(it) }
+                    ?: java.util.UUID.randomUUID().toString().also(keys::add)
+            Entry(e.getString(0), e.getString(1), e.getInt(2), e.getBoolean(3), key)
         }
     return SessionState(
         items,

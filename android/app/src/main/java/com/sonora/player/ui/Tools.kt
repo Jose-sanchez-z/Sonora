@@ -274,6 +274,7 @@ fun Equalizer(a: Actions) {
 fun LyricsScreen(a: Actions, s: Song) {
     val p = a.player ?: return
     var raw by remember { mutableStateOf("") }
+    var searching by rememberSaveable(s.id) { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var sync by remember { mutableStateOf(false) }
     var mark by remember { mutableIntStateOf(0) }
@@ -285,13 +286,28 @@ fun LyricsScreen(a: Actions, s: Song) {
     val offset = a.personal(s).offset
     val active = lines.indexOfLast { it.ms >= 0 && it.ms <= a.position - offset }
     val scroll = rememberLazyListState()
-    LaunchedEffect(active, sync, mark) {
+    LaunchedEffect(active, sync, mark, lines) {
         if (!editing && !card && lines.isNotEmpty())
             scroll.animateScrollToItem(((if (sync) mark else active) - 2).coerceIn(lines.indices))
     }
+    if (searching)
+        LyricsSearch(a.app, s, close = { searching = false }) { body ->
+            raw = body
+            searching = false
+        }
     Column(Modifier.fillMaxSize().imePadding()) {
-        Label(s.title)
-        Label("Desfase $offset ms · ${a.position.clock()}", true)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Label(s.title)
+                Label("Desfase $offset ms · ${a.position.clock()}", true)
+            }
+            if (!editing && !sync && !card)
+                TextButton({ searching = true }) {
+                    Icon(Icons.Rounded.Search, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Buscar letra")
+                }
+        }
         if (editing) {
             OutlinedTextField(
                 raw,

@@ -1,6 +1,6 @@
 # Sonora 2.0
 
-Reproductor local para Android 11 o superior con el identificador `com.sonora.player`. El APK nativo usa Kotlin, Compose Material 3, Media3, Room, DataStore y Glance. No solicita permiso de Internet. El proyecto Gradle está en [android](android). La versión web anterior sigue disponible para consultar y exportar datos.
+Reproductor local para Android 11 o superior con el identificador `com.sonora.player`. El APK nativo usa Kotlin, Compose Material 3, Media3, Room, DataStore y Glance. La reproducción y la biblioteca funcionan sin conexión. Solo se consulta LRCLIB al enviar una búsqueda en **Letras → Buscar letra**. Se envían el título y el artista indicados. La letra elegida se guarda en el dispositivo. El proyecto Gradle está en [android](android). La versión web anterior sigue disponible para consultar y exportar datos.
 
 ## Antes de instalar
 
@@ -19,7 +19,7 @@ cd android
 
 El instalador queda en `android/app/build/outputs/apk/debug/app-debug.apk`. GitHub Actions publica el artefacto **Sonora-APK** con su SHA-256. No se necesita Node para Android.
 
-Para ejecutar las pruebas de Android en un emulador vacío, inicia el workflow manual de GitHub Actions o usa `./gradlew :app:connectedDebugAndroidTest`. Una prueba crea un MP3 sintético en Music/SonoraTest, cambia etiquetas y nombre, comprueba el resultado con MediaMetadataRetriever, valida la búsqueda de letras y retira ese archivo. La segunda reproduce un MP3 silencioso con tres entradas independientes, cambia el orden y quita una pista futura. Comprueba que la entrada activa y su posición se mantienen y que la reproducción sigue avanzando. Usa un emulador sin datos personales.
+Para ejecutar las pruebas de Android en un emulador vacío, inicia el workflow manual de GitHub Actions o usa `./gradlew :app:connectedDebugAndroidTest`. Una prueba crea un MP3 sintético en Music/SonoraTest, cambia etiquetas y nombre, comprueba el resultado con MediaMetadataRetriever, valida la búsqueda de letras y retira ese archivo. La segunda reproduce una cola de 925 entradas con archivos repetidos, activa y desactiva Aleatorio, cambia el orden y quita una pista futura. Comprueba que la entrada activa y su posición se mantienen y que la reproducción sigue avanzando. Usa un emulador sin datos personales.
 
 ## Uso
 

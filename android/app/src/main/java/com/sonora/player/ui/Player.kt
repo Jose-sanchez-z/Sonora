@@ -345,7 +345,7 @@ fun QueueScreen(a: Actions, byId: Map<String, Song>) {
                     Progress(a, current)
                 }
             }
-            itemsIndexed(future, key = { _, e -> e.key }) { j, e ->
+            itemsIndexed(future, key = { _, e -> "entry:" + e.key }) { j, e ->
                 val i = s.index + 1 + j
                 val song = byId[e.song] ?: return@itemsIndexed
                 var lift by remember { mutableStateOf(false) }
@@ -408,7 +408,10 @@ fun QueueScreen(a: Actions, byId: Map<String, Song>) {
                                     x += dx
                                 }
                             },
-                        click = { p.jump(i) },
+                        click = {
+                            val pos = now.entries.indexOfFirst { it.key == e.key }
+                            if (pos > now.index) p.jump(pos)
+                        },
                         more = { a.menu(song) },
                     ) {
                         Icon(

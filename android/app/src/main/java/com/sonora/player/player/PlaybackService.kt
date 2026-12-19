@@ -9,6 +9,7 @@ import android.os.SystemClock.elapsedRealtime
 import androidx.media3.common.*
 import androidx.media3.exoplayer.*
 import androidx.media3.exoplayer.audio.*
+import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
 import androidx.media3.session.*
 import com.sonora.player.*
 import com.sonora.player.data.*
@@ -43,11 +44,15 @@ class PlaybackService : MediaSessionService(), Player.Listener {
     private var lastTick = 0L
     private var lastPersist = 0L
     private var persist: Job? = null
+    private var shuffling: Job? = null
     private var songs = emptyMap<String, Song>()
-    private var list = emptyList<Entry>()
+    private var queue = QueueLayout(emptyList())
+    private val list
+        get() = queue.entries
+
     val state = MutableStateFlow(SessionState())
     private val index
-        get() = if (main.mediaItemCount == 0) -1 else main.currentMediaItemIndex
+        get() = queue.logicalIndex(main.currentMediaItem?.mediaId)
 
     private val current
         get() = list.getOrNull(index)
@@ -79,7 +84,28 @@ class PlaybackService : MediaSessionService(), Player.Listener {
                 setSmallIcon(com.sonora.player.R.drawable.ic_stat_sonora)
             }
         )
-        session = MediaSession.Builder(this, main).build()
+        // Compose and the widget read the queue directly from state. Keep the in-app
+        // controllers from serializing a second copy of a large timeline over Binder.
+        val callback =
+            object : MediaSession.Callback {
+                override fun onConnect(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                ): MediaSession.ConnectionResult {
+                    val result = super.onConnect(session, controller)
+                    if (controller.packageName != packageName || !result.isAccepted) return result
+                    val commands =
+                        result.availablePlayerCommands
+                            .buildUpon()
+                            .remove(Player.COMMAND_GET_TIMELINE)
+                            .build()
+                    return MediaSession.ConnectionResult.accept(
+                        result.availableSessionCommands,
+                        commands,
+                    )
+                }
+            }
+        session = MediaSession.Builder(this, main).setCallback(callback).build()
         main.addListener(this)
         scope.launch {
             val saved = app.db.snapshot()?.let { runCatching { decode(it) }.getOrNull() }
@@ -102,7 +128,7 @@ class PlaybackService : MediaSessionService(), Player.Listener {
                     list.forEachIndexed { i, entry ->
                         val song = songs[entry.song] ?: return@forEachIndexed
                         if (old[song.id] != song) {
-                            main.replaceMediaItem(i, song.item(entry))
+                            main.replaceMediaItem(queue.sourceIndex(i), song.item(entry))
                             if (i == index) artwork()
                         }
                     }
@@ -124,7 +150,7 @@ class PlaybackService : MediaSessionService(), Player.Listener {
         val filtered = saved.entries.filter { it.song in songs }
         if (filtered.isEmpty()) return
         val i = filtered.indexOf(saved.current)
-        list = filtered
+        applyLayout(QueueLayout(filtered))
         state.value = saved.copy(entries = filtered)
         main.repeatMode = saved.repeat
         main.setMediaItems(
@@ -136,7 +162,7 @@ class PlaybackService : MediaSessionService(), Player.Listener {
         publish(true)
     }
 
-    private fun publish(write: Boolean = false) {
+    private fun publish(write: Boolean = false, shuffle: Boolean = state.value.shuffle) {
         val next =
             state.value.copy(
                 entries = list,
@@ -144,6 +170,7 @@ class PlaybackService : MediaSessionService(), Player.Listener {
                 playing = main.isPlaying,
                 position = main.currentPosition,
                 repeat = main.repeatMode,
+                shuffle = shuffle,
             )
         state.value = next
         if (write) {
@@ -157,7 +184,7 @@ class PlaybackService : MediaSessionService(), Player.Listener {
         if (at !in rows.indices) return
         clearOverlap()
         songs = songs + rows.associateBy { it.id }
-        list = rows.mapIndexed { i, s -> Entry(s.id, source, i) }
+        applyLayout(QueueLayout(rows.mapIndexed { i, s -> Entry(s.id, source, i) }))
         state.value = SessionState()
         main.setMediaItems(rows.mapIndexed { i, s -> s.item(list[i]) }, at, 0)
         main.prepare()
@@ -174,63 +201,100 @@ class PlaybackService : MediaSessionService(), Player.Listener {
         )
     }
 
+    private fun applyLayout(layout: QueueLayout) {
+        queue = layout
+        val order = layout.permutation
+        if (order != null) main.setShuffleOrder(DefaultShuffleOrder(order, elapsedRealtime()))
+        // An explicit permutation can still be needed after unshuffling to preserve history.
+        main.shuffleModeEnabled = order != null
+    }
+
     fun insert(entry: Entry, where: Int) {
         val song = songs[entry.song] ?: return
+        if (index !in list.indices || queue.logicalIndex(entry.key) >= 0) return
         val i = where.coerceIn(index + 1, list.size)
-        list = list.toMutableList().apply { add(i, entry) }
+        val entries = list.toMutableList().apply { add(i, entry) }
+        val sources = queue.sources.toMutableList().apply { add(i, entry.key) }
         main.addMediaItem(i, song.item(entry))
+        applyLayout(QueueLayout(entries, sources))
+        publish(true)
+    }
+
+    private fun moveEntry(entries: List<Entry>, from: Int, to: Int) {
+        if (queue.permutation == null) {
+            main.moveMediaItem(from, to)
+            queue = QueueLayout(entries)
+        } else {
+            applyLayout(QueueLayout(entries, queue.sources))
+        }
         publish(true)
     }
 
     fun move(from: Int, to: Int) {
         val changed = list.reordered(index, from, to)
-        if (changed === list) return
-        list = changed
-        main.moveMediaItem(from, to)
-        publish(true)
+        if (changed !== list) moveEntry(changed, from, to)
     }
 
     fun nextUp(i: Int) {
-        if (i !in index + 1 until list.size) return
-        val item = list[i].copy(manual = true)
-        list =
+        val target = index + 1
+        if (i !in target until list.size) return
+        val entries =
             list.toMutableList().apply {
-                removeAt(i)
-                add(index + 1, item)
+                val item = removeAt(i)
+                add(target, item.copy(manual = true))
             }
-        main.moveMediaItem(i, index + 1)
-        publish(true)
+        moveEntry(entries, i, target)
     }
 
     fun remove(i: Int) {
-        if (i !in index + 1 until list.size) return
-        list = list.toMutableList().apply { removeAt(i) }
-        main.removeMediaItem(i)
-        publish(true)
+        if (i in index + 1 until list.size) removeRange(i, i + 1)
     }
 
     fun clear(manualOnly: Boolean) {
-        val end = if (manualOnly) list.priorityEnd(index) else list.size
-        list = list.take(index + 1) + list.drop(end)
-        main.removeMediaItems(index + 1, end)
+        removeRange(index + 1, if (manualOnly) list.priorityEnd(index) else list.size)
+    }
+
+    private fun removeRange(start: Int, end: Int) {
+        if (start >= end || start <= index || end > list.size) return
+        val entries = list.take(start) + list.drop(end)
+        val sources = queue.sources.toMutableList()
+        // Remove contiguous runs from the end so earlier source indices remain valid.
+        val removed = (start until end).map(queue::sourceIndex).sortedDescending()
+        var i = 0
+        while (i < removed.size) {
+            val until = removed[i] + 1
+            while (i < removed.lastIndex && removed[i + 1] == removed[i] - 1) i++
+            val from = removed[i++]
+            sources.subList(from, until).clear()
+            main.removeMediaItems(from, until)
+        }
+        applyLayout(QueueLayout(entries, sources))
         publish(true)
     }
 
     fun shuffle() {
-        val start = list.priorityEnd(index)
-        val on = !state.value.shuffle
-        val suffix = list.drop(start)
-        val desired = list.take(start) + if (on) suffix.shuffled() else suffix.sortedBy { it.order }
-        val order = list.toMutableList()
-        for (i in start until desired.size) {
-            if (order[i] == desired[i]) continue
-            val old = order.indexOf(desired[i])
-            order.add(i, order.removeAt(old))
-            main.moveMediaItem(old, i)
+        if (shuffling?.isActive == true) {
+            shuffling?.cancel()
+            return
         }
-        list = desired
-        state.value = state.value.copy(shuffle = on)
-        publish(true)
+        val before = queue
+        val active = index
+        if (active !in list.indices || list.size != main.mediaItemCount) return
+        val enabled = !state.value.shuffle
+        shuffling =
+            scope.launch {
+                val next = withContext(Dispatchers.Default) { before.toggle(active, enabled) }
+                // Never apply a stale permutation after a skip, drag or new playlist.
+                if (before !== queue || active != index || list.size != main.mediaItemCount)
+                    return@launch
+                if (
+                    overlap != null &&
+                        list.getOrNull(active + 1) != next.entries.getOrNull(active + 1)
+                )
+                    clearOverlap()
+                if (next !== before) applyLayout(next)
+                publish(write = true, shuffle = enabled)
+            }
     }
 
     fun repeatMode() {
@@ -240,7 +304,7 @@ class PlaybackService : MediaSessionService(), Player.Listener {
 
     fun jump(i: Int) {
         if (i in list.indices) {
-            main.seekTo(i, 0)
+            main.seekTo(queue.sourceIndex(i), 0)
             main.play()
         }
     }
@@ -380,7 +444,7 @@ class PlaybackService : MediaSessionService(), Player.Listener {
         scope.launch {
             val file = art(song)
             if (current == e && songs[e.song] == song && file != null)
-                main.replaceMediaItem(index, song.item(e, file.path))
+                main.replaceMediaItem(queue.sourceIndex(index), song.item(e, file.path))
         }
     }
 

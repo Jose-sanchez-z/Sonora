@@ -25,7 +25,7 @@ jobs:
           apk=app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$apk" > permissions.txt
-          if grep -q android.permission.INTERNET permissions.txt; then exit 1; fi
+          grep -Fq "android.permission.INTERNET" permissions.txt
           cp "$apk" Sonora-v2.0.0-debug.apk
           sha256sum Sonora-v2.0.0-debug.apk > Sonora-v2.0.0-debug.apk.sha256
       - uses: actions/upload-artifact@v4
