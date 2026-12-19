@@ -7,7 +7,6 @@
     "dev": "vite --host 0.0.0.0",
     "build": "vite build && node scripts/offline.mjs",
     "test": "node --test tests/*.test.js",
-    "android:prepare": "node scripts/android.mjs && cap sync android",
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {

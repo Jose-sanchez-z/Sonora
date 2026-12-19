@@ -1,0 +1,167 @@
+package com.sonora.player.data
+
+import androidx.room.*
+import java.util.UUID
+import kotlinx.coroutines.flow.Flow
+
+@Entity(indices = [Index("uri", unique = true), Index("volume", "storeId"), Index("title")])
+data class Song(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val uri: String,
+    val volume: String,
+    val storeId: Long,
+    val generation: Long,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val folder: String,
+    val name: String,
+    val duration: Long,
+    val size: Long,
+    val added: Long,
+    val genre: String = "",
+    val year: Int = 0,
+    val available: Boolean = true,
+)
+
+@Entity
+data class Personal(
+    @PrimaryKey val id: String,
+    val favorite: Boolean = false,
+    val hidden: Boolean = false,
+    val moods: String = "",
+    val offset: Long = 0,
+    val plays: Int = 0,
+    val listened: Long = 0,
+    val last: Long = 0,
+    val legacy: String = "",
+)
+
+@Entity data class Lyrics(@PrimaryKey val id: String, val body: String, val edited: Boolean)
+
+@Entity data class Playlist(@PrimaryKey val name: String, val entries: String)
+
+@Entity
+data class CursorMark(@PrimaryKey val volume: String, val version: String, val generation: Long)
+
+@Entity data class Snapshot(@PrimaryKey val id: Int = 1, val json: String)
+
+@Entity
+data class Listen(
+    @PrimaryKey(autoGenerate = true) val row: Long = 0,
+    val song: String,
+    val time: Long,
+    val ms: Long,
+)
+
+@Fts4(tokenizer = FtsOptions.TOKENIZER_UNICODE61)
+@Entity
+data class SearchIndex(val id: String, val words: String)
+
+@Dao
+interface Library {
+    @Query("SELECT * FROM Song WHERE available ORDER BY title COLLATE NOCASE")
+    fun songs(): Flow<List<Song>>
+
+    @Query("SELECT * FROM Song") suspend fun catalog(): List<Song>
+
+    @Query("SELECT * FROM Song WHERE id=:id") suspend fun song(id: String): Song?
+
+    @Query("SELECT * FROM Song WHERE uri=:uri") suspend fun at(uri: String): Song?
+
+    @Query("SELECT * FROM Song WHERE available AND duration <= 0")
+    suspend fun incomplete(): List<Song>
+
+    @Query("SELECT * FROM Song WHERE volume=:volume AND available")
+    suspend fun volume(volume: String): List<Song>
+
+    @Query("UPDATE Song SET available=0 WHERE volume=:volume AND available")
+    suspend fun offline(volume: String)
+
+    @Query("UPDATE Song SET available=0 WHERE id=:id") suspend fun missing(id: String)
+
+    @Upsert suspend fun save(song: Song)
+
+    @Upsert suspend fun save(mark: CursorMark)
+
+    @Query("SELECT * FROM CursorMark") suspend fun marks(): List<CursorMark>
+
+    @Query("DELETE FROM CursorMark WHERE volume=:volume") suspend fun forget(volume: String)
+
+    @Query("SELECT * FROM Personal") fun people(): Flow<List<Personal>>
+
+    @Query("SELECT * FROM Personal WHERE id=:id") suspend fun person(id: String): Personal?
+
+    @Upsert suspend fun save(value: Personal)
+
+    @Query("SELECT * FROM Lyrics WHERE id=:id") suspend fun lyrics(id: String): Lyrics?
+
+    @Query("SELECT id FROM Lyrics WHERE body != ''") fun withLyrics(): Flow<List<String>>
+
+    @Upsert suspend fun save(value: Lyrics)
+
+    @Query("SELECT * FROM Playlist ORDER BY name COLLATE NOCASE")
+    fun playlists(): Flow<List<Playlist>>
+
+    @Upsert suspend fun save(value: Playlist)
+
+    @Delete suspend fun delete(value: Playlist)
+
+    @Upsert suspend fun save(snapshot: Snapshot)
+
+    @Query("SELECT json FROM Snapshot WHERE id=1") suspend fun snapshot(): String?
+
+    @Insert suspend fun listen(value: Listen)
+
+    @Query("SELECT * FROM Listen WHERE time>=:since ORDER BY time DESC")
+    fun history(since: Long): Flow<List<Listen>>
+
+    @Insert suspend fun index(value: SearchIndex)
+
+    @Query("DELETE FROM SearchIndex WHERE rowid=(SELECT rowid FROM Song WHERE id=:id)")
+    suspend fun removeIndex(id: String)
+
+    @Query("INSERT INTO SearchIndex(rowid,id,words) SELECT rowid,id,:words FROM Song WHERE id=:id")
+    suspend fun putIndex(id: String, words: String)
+
+    @Query("SELECT id FROM SearchIndex WHERE words MATCH :words")
+    fun find(words: String): Flow<List<String>>
+
+    @Transaction
+    suspend fun refresh(song: Song) {
+        save(song)
+        removeIndex(song.id)
+        putIndex(
+            song.id,
+            listOf(
+                    song.title,
+                    song.artist,
+                    song.album,
+                    song.name,
+                    song.folder,
+                    song.genre,
+                    person(song.id)?.moods.orEmpty(),
+                    lyrics(song.id)?.body.orEmpty(),
+                )
+                .joinToString(" "),
+        )
+    }
+}
+
+@Database(
+    entities =
+        [
+            Song::class,
+            Personal::class,
+            Lyrics::class,
+            Playlist::class,
+            CursorMark::class,
+            Snapshot::class,
+            Listen::class,
+            SearchIndex::class,
+        ],
+    version = 1,
+)
+abstract class Store : RoomDatabase() {
+    abstract fun library(): Library
+}

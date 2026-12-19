@@ -5,14 +5,25 @@ import androidx.media3.common.audio.BaseAudioProcessor;
 import java.nio.ByteBuffer;
 
 /** Five cascaded peaking biquads, with independent delay lines for each channel. */
-final class PlaybackAudioProcessor extends BaseAudioProcessor {
+@androidx.media3.common.util.UnstableApi
+public final class PlaybackAudioProcessor extends BaseAudioProcessor {
   private static final int[] FREQUENCIES = {60, 230, 910, 3600, 14000};
   private volatile double[] requested = new double[5];
   private double[] applied;
   private final double[][] coefficients = new double[5][5];
   private double[][] delays;
+  private volatile double targetGain = 1;
+  private volatile boolean autoLevel;
+  private double gain = 1, power;
+  private double smoothing, averaging;
 
-  void setBands(double[] gains) {
+  /** ReplayGain in dB, or slow RMS levelling when tags are unavailable. */
+  public void setNormalization(double db, boolean automatic) {
+    targetGain = Double.isFinite(db) ? Math.pow(10, Math.min(9, Math.max(-24, db)) / 20) : 1;
+    autoLevel = automatic;
+  }
+
+  public void setBands(double[] gains) {
     requested = gains.clone();
   }
 
@@ -24,6 +35,10 @@ final class PlaybackAudioProcessor extends BaseAudioProcessor {
   @Override
   protected void onFlush() {
     applied = null;
+    gain = targetGain;
+    power = 0;
+    smoothing = 1 - Math.exp(-1.0 / Math.max(1, inputAudioFormat.sampleRate * .25));
+    averaging = 1 - Math.exp(-1.0 / Math.max(1, inputAudioFormat.sampleRate * .7));
     delays = new double[Math.max(0, inputAudioFormat.channelCount)][10];
   }
 
@@ -53,6 +68,12 @@ final class PlaybackAudioProcessor extends BaseAudioProcessor {
     double[] gains = requested;
     if (gains != applied) update(gains);
     while (input.remaining() >= 2 * delays.length) {
+      double goal = targetGain;
+      if (autoLevel && power > 40000) {
+        goal = Math.min(2, Math.max(.25, 4100 / Math.sqrt(power)));
+      }
+      gain += (goal - gain) * smoothing;
+      double framePower = 0;
       for (double[] delay : delays) {
         double sample = input.getShort();
         for (int i = 0; i < 5; i++) {
@@ -62,9 +83,15 @@ final class PlaybackAudioProcessor extends BaseAudioProcessor {
           delay[2 * i + 1] = c[2] * sample - c[4] * y;
           sample = y;
         }
+        framePower += sample * sample;
+        sample *= gain;
+        if ((gain > 1 || autoLevel) && Math.abs(sample) > 28000) {
+          sample = Math.copySign(28000 + 4767 * Math.tanh((Math.abs(sample) - 28000) / 4767), sample);
+        }
         out.putShort(
             (short) Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, Math.round(sample))));
       }
+      power += (framePower / delays.length - power) * averaging;
     }
     out.flip();
   }

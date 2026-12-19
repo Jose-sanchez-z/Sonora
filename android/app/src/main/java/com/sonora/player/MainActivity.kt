@@ -1,0 +1,202 @@
+package com.sonora.player
+
+import android.content.ComponentName
+import android.database.ContentObserver
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.core.view.doOnPreDraw
+import androidx.lifecycle.*
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.sonora.player.data.*
+import com.sonora.player.player.*
+import com.sonora.player.ui.SonoraScreen
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+
+class MainActivity : ComponentActivity() {
+    private val vm by viewModels<MusicModel>()
+    private val controller = lazy {
+        MediaController.Builder(
+                this,
+                SessionToken(this, ComponentName(this, PlaybackService::class.java)),
+            )
+            .buildAsync()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK),
+        )
+        setContent { SonoraScreen(vm) }
+        window.decorView.doOnPreDraw { view ->
+            view.post {
+                if (isDestroyed || isFinishing) return@post
+                val connection = controller.value
+                connection.addListener(
+                    {
+                        runCatching { connection.get() }
+                            .onFailure { vm.message("No se pudo abrir la sesión de audio") }
+                    },
+                    mainExecutor,
+                )
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        vm.sync()
+    }
+
+    override fun onDestroy() {
+        if (controller.isInitialized()) MediaController.releaseFuture(controller.value)
+        super.onDestroy()
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MusicModel(val app: Sonora) : AndroidViewModel(app) {
+    val category = androidx.compose.runtime.mutableStateOf("Canciones")
+    val stack = androidx.compose.runtime.mutableStateListOf("Inicio")
+
+    constructor(application: android.app.Application) : this(application as Sonora)
+
+    val db = app.db
+    val songs = db.songs().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val people =
+        db.people()
+            .map { all -> all.associateBy { it.id } }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+    val query = MutableStateFlow("")
+    val matches =
+        query
+            .flatMapLatest { text ->
+                val tokens =
+                    Regex("[\\p{L}\\p{N}]+").findAll(text).map { it.value + "*" }.take(12).toList()
+                if (tokens.isEmpty()) flowOf(emptySet())
+                else db.find(tokens.joinToString(" ")).map { it.toSet() }
+            }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+    val allowed = MutableStateFlow(app.readable())
+    val scanning = MutableStateFlow(false)
+    val pending = MutableStateFlow<Edit?>(null)
+    val preview = MutableStateFlow<Restore?>(null)
+    var export: (suspend () -> String)? = null
+
+    private var job: Job? = null
+    private var lyricsJob: Job? = null
+    private val observer =
+        object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                sync(delayMs = 600)
+            }
+        }
+
+    init {
+        app.contentResolver.registerContentObserver(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            true,
+            observer,
+        )
+    }
+
+    override fun onCleared() {
+        app.contentResolver.unregisterContentObserver(observer)
+    }
+
+    fun message(msg: String) {
+        app.messages.tryEmit(msg)
+    }
+
+    fun task(block: suspend () -> Unit) =
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                block()
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: SecurityException) {
+                message("Acceso denegado. Comprueba los permisos de lectura o escritura.")
+            } catch (error: Exception) {
+                message(error.localizedMessage ?: "No se pudo completar la operación")
+            }
+        }
+
+    fun sync(full: Boolean = false, delayMs: Long = 0) {
+        allowed.value = app.readable()
+        if (!allowed.value) return
+        job?.cancel()
+        job = task {
+            delay(delayMs)
+            scanning.value = true
+            try {
+                app.scan(full)
+                if (lyricsJob?.isActive != true)
+                    lyricsJob = task {
+                        app.indexLyrics(app.settings.value["tree"]?.let(Uri::parse))
+                    }
+            } finally {
+                scanning.value = false
+            }
+        }
+    }
+
+    fun update(id: String, edit: (Personal) -> Personal) = task { app.change(id, edit) }
+
+    fun saveEdit() {
+        val edit = pending.value ?: return
+        pending.value = null
+        app.scope.launch {
+            runCatching {
+                    val id = edit.before.id
+                    val service = app.playback.value
+                    if (edit.rewrite && service?.inUse(id) == true) {
+                        message("Edición pendiente hasta cambiar de pista. Mantén Sonora abierta.")
+                        app.playback
+                            .flatMapLatest { it?.state ?: flowOf(SessionState()) }
+                            .first { app.playback.value?.inUse(id) != true }
+                    }
+                    message(app.commit(edit) { app.playback.value?.inUse(it) == true })
+                }
+                .onFailure { message(it.localizedMessage ?: "No se pudo modificar el archivo") }
+        }
+    }
+
+    fun read(uri: Uri) = task {
+        val text =
+            checkNotNull(app.contentResolver.openInputStream(uri)).bufferedReader().use {
+                it.readText()
+            }
+        preview.value =
+            preview(
+                text,
+                songs.value,
+                uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')
+                    ?: "Importada",
+            )
+    }
+
+    fun write(uri: Uri) = task {
+        val text = checkNotNull(export).invoke()
+        checkNotNull(app.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use {
+            it.write(text)
+        }
+        message("Archivo exportado")
+    }
+
+    fun restore(plan: Restore) = task {
+        app.applyRestore(plan)
+        withContext(Dispatchers.Main) { plan.session?.let { app.playback.value?.restore(it) } }
+        message("Importación completada")
+    }
+}

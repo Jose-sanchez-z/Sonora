@@ -1,21 +1,36 @@
-# Sonora
+# Sonora 2.0
 
-Reproductor de música local para Android y navegadores modernos. La interfaz está en español. La web permite importar una carpeta y conserva una copia de los archivos en IndexedDB. Incluye tres pistas sintetizadas originales para probarla antes de importar música.
+Reproductor local para Android 11 o superior con el identificador `com.sonora.player`. El APK nativo usa Kotlin, Compose Material 3, Media3, Room, DataStore y Glance. No solicita permiso de Internet. El proyecto Gradle está en [android](android). La versión web anterior sigue disponible para consultar y exportar datos.
 
-## Desarrollo web
+## Antes de instalar
 
-Con Node 20.19 o posterior, ejecuta `npm ci`, `npm test` y `npm run dev`. Para probar la versión offline, ejecuta `npm run build` y `npx vite preview`. El service worker necesita HTTPS o localhost y una primera carga completa.
+Exporta un respaldo JSON desde la versión anterior **antes de desinstalarla**. El APK usa la firma debug automática de Android. Cada runner nuevo puede generar una clave distinta. Si el certificado difiere, Android exige desinstalar la aplicación anterior y se pierden los datos privados que no hayas guardado. La música en el almacenamiento compartido y el respaldo deben conservarse por separado. No se configura firma persistente ni se necesitan secretos en GitHub.
 
-## Android
+Concede acceso a audio y espera al primer escaneo. En **Ajustes → Importar JSON, TXT, M3U o M3U8**, selecciona el respaldo y revisa las coincidencias antes de confirmar. Las pistas ausentes o ambiguas quedan fuera de esa importación. Se admiten el JSON 1 de Capacitor y el JSON 2 nativo. El importador conserva las ediciones heredadas para revisión en el editor y no reescribe archivos en segundo plano al restaurar. No hay traspaso automático desde IndexedDB. El respaldo no contiene archivos musicales.
 
-El proyecto Capacitor usa el identificador `com.sonora.player`, Java 21 y SDK 35. Configura `ANDROID_HOME`, ejecuta `npm run build`, `npm run android:prepare` y, desde `android/`, `./gradlew assembleDebug`. El APK queda en `app/build/outputs/apk/debug/app-debug.apk`. El workflow de GitHub Actions lo adjunta como **Sonora-APK**.
+## Construcción nativa
 
-MediaStore indexa la música accesible tras conceder el permiso. En Ajustes, **Elegir carpeta con archivos de letra** permite leer audio y archivos LRC hermanos mediante el selector de Android. Media3 mantiene la sesión multimedia y el audio cuando se cierra la vista. La eliminación pide confirmación en Sonora y, cuando Android lo requiere, consentimiento del sistema.
+Abre `android/` en Android Studio o usa JDK 21 y configura `ANDROID_HOME` con la plataforma 35 y Build Tools 35.0.0. En Linux ejecuta
 
-## Biblioteca y reproducción
+```sh
+cd android
+./gradlew :domain:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+```
 
-Los cambios de etiquetas, favoritos y carátulas se guardan en la biblioteca. Un respaldo JSON conserva la organización, estadísticas, letras y ajustes. Las exportaciones de canciones y playlists utilizan UTF-8 y una línea por pista en formato `Artista - Título`. El respaldo requiere volver a disponer de los archivos de música al cambiar de dispositivo.
+El instalador queda en `android/app/build/outputs/apk/debug/app-debug.apk`. GitHub Actions publica el artefacto **Sonora-APK** con su SHA-256. No se necesita Node para Android.
 
-La letra local tiene prioridad. Para pistas sin letra guardada, Sonora consulta LRCLIB con los metadatos de la canción. El reproductor permite editar LRC, ajustar su desfase, cambiar la velocidad, programar un temporizador, gestionar la cola y ajustar cinco bandas de ecualización.
+Para ejecutar las pruebas de Android en un emulador vacío, inicia el workflow manual de GitHub Actions o usa `./gradlew :app:connectedDebugAndroidTest`. Una prueba crea un MP3 sintético en Music/SonoraTest, cambia etiquetas y nombre, comprueba el resultado con MediaMetadataRetriever, valida la búsqueda de letras y retira ese archivo. La segunda reproduce un MP3 silencioso con tres entradas independientes, cambia el orden y quita una pista futura. Comprueba que la entrada activa y su posición se mantienen y que la reproducción sigue avanzando. Usa un emulador sin datos personales.
 
-En Android, el botón Atrás cierra primero la hoja o el editor activo. Desde el reproductor expandido vuelve a la biblioteca. Desde la raíz minimiza Sonora y permite continuar la reproducción con la pantalla bloqueada.
+## Uso
+
+- En Ajustes puedes cambiar el filtro inicial de 30 segundos, incluir y excluir carpetas y autorizar una carpeta de letras. Separa rutas con punto y coma. Los archivos LRC o TXT deben compartir el nombre base de la canción. Las letras editadas en Sonora tienen prioridad y se pueden exportar.
+- Abre el menú de una canción para editar el archivo, ocultarlo, asignarle etiquetas o enviarlo a una lista. Android pide autorización de escritura. El título interno y el nombre del archivo son independientes. Si la pista está en uso, conserva Sonora abierta y cambia de pista para completar la edición pendiente. La solicitud pendiente se pierde si Android termina el proceso.
+- La escritura usa TagLib sobre una copia privada. Requiere espacio para dos copias temporales y un proveedor que permita escritura. Una copia de recuperación pendiente se ofrece en el editor. Conserva un respaldo independiente de tu música, especialmente antes de editar formatos o tarjetas SD que no hayas probado.
+- En la cola, desliza hacia la derecha para priorizar, a la izquierda para quitar y usa la manija para reordenar. Los efectos nativos, Bluetooth y las transiciones dependen del dispositivo y del formato.
+- El detector compara título y artista, y permite comprobar duplicados exactos mediante SHA-256. No borra automáticamente.
+
+## Estructura
+
+`android/domain` contiene las reglas de cola, nombres, filtros y LRC. `android/app` reúne las capas `data`, `player`, `ui`, `util` y `widget`. El servicio mantiene la sesión y las entradas de la cola. Room conserva los metadatos, relaciones, historial, índice FTS y estado de reproducción. DataStore conserva preferencias. Los esquemas versionados están en `android/app/schemas`.
+
+Para la web anterior, usa Node 20.19 o posterior, `npm ci`, `npm test` y `npm run dev` desde la raíz. Los archivos de integración Capacitor retirados están en `legacy/android` como referencia histórica.

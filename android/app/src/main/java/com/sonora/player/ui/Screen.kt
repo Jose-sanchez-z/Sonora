@@ -1,0 +1,499 @@
+@file:OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalFoundationApi::class,
+    ExperimentalLayoutApi::class,
+)
+
+package com.sonora.player.ui
+
+import android.app.Activity
+import android.content.Intent
+import android.provider.MediaStore
+import androidx.activity.compose.*
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts.*
+import androidx.compose.animation.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.palette.graphics.Palette
+import coil3.compose.AsyncImage
+import com.sonora.player.*
+import com.sonora.player.data.*
+import com.sonora.player.domain.*
+import com.sonora.player.player.*
+import com.sonora.player.util.*
+import kotlin.math.*
+import kotlinx.coroutines.*
+
+val themes =
+    linkedMapOf(
+        "spotify" to ("Verde Spotify" to Color(0xFF1ED760)),
+        "crimson" to ("Rojo Carmesí" to Color(0xFFFF405C)),
+        "violet" to ("Violeta Eléctrico" to Color(0xFFA879FF)),
+        "cyan" to ("Cian Oceánico" to Color(0xFF20D6E7)),
+        "amber" to ("Ámbar Dorado" to Color(0xFFFFB52E)),
+        "auto" to ("Automático" to Color(0xFF1ED760)),
+    )
+val accent: Color
+    @Composable get() = MaterialTheme.colorScheme.primary
+val muted = Color(0xffafb3bd)
+val panel = Color(0xff1b1d22)
+val ink = Color(0xff090a0c)
+val round = RoundedCornerShape(18.dp)
+
+class Actions(
+    val vm: MusicModel,
+    val player: PlaybackService?,
+    private val liveState: State<SessionState>,
+    val state: SessionState,
+    val songs: List<Song>,
+    val people: Map<String, Personal>,
+    val prefs: Map<String, String>,
+    val lists: List<Playlist>,
+    val navigate: (String) -> Unit,
+    val back: () -> Unit,
+    val menu: (Song) -> Unit,
+    val request: (Edit) -> Unit,
+    val delete: (Song) -> Unit,
+    val write: (String, suspend () -> String) -> Unit,
+    val read: () -> Unit,
+    val tree: () -> Unit,
+    val snack: SnackbarHostState,
+) {
+    val position
+        get() = liveState.value.position
+
+    val app
+        get() = vm.app
+
+    fun personal(s: Song) = people[s.id] ?: Personal(s.id)
+
+    fun fav(s: Song) {
+        vm.update(s.id) { it.copy(favorite = !it.favorite) }
+    }
+}
+
+@Composable
+fun IconTap(icon: ImageVector, label: String, color: Color = Color.White, run: () -> Unit) {
+    IconButton(onClick = run) { Icon(icon, label, tint = color) }
+}
+
+@Composable
+fun Label(text: String, small: Boolean = false, color: Color = if (small) muted else Color.White) {
+    Text(
+        text,
+        color = color,
+        fontSize = if (small) 13.sp else 16.sp,
+        fontWeight = if (small) FontWeight.Normal else FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+@Composable
+fun Heading(text: String) {
+    Text(
+        text,
+        modifier = Modifier.padding(vertical = 12.dp),
+        fontSize = 21.sp,
+        fontWeight = FontWeight.Bold,
+    )
+}
+
+@Composable
+fun Chips(values: List<String>, selected: String = "", choose: (String) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        values.forEach { value ->
+            val active = selected == value
+            Box(
+                Modifier.clip(CircleShape)
+                    .background(if (active) accent else panel)
+                    .clickable { choose(value) }
+                    .padding(horizontal = 15.dp, vertical = 10.dp)
+            ) {
+                Label(value, true, if (active) ink else Color.White)
+            }
+        }
+    }
+}
+
+@Composable
+fun Cover(s: Song, modifier: Modifier) {
+    val c = LocalContext.current
+    val file by produceState<java.io.File?>(null, s.uri, s.generation) { value = c.art(s) }
+    val tint = Color.hsv((s.album.ifBlank { s.title }.hashCode() and 0xffff) % 360f, .54f, .64f)
+    Box(
+        modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(Brush.linearGradient(listOf(tint, tint.copy(alpha = .2f)))),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.Rounded.MusicNote,
+            null,
+            Modifier.fillMaxSize(.42f),
+            tint = Color.White.copy(alpha = .8f),
+        )
+        file?.let {
+            AsyncImage(
+                it,
+                null,
+                Modifier.fillMaxSize(),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            )
+        }
+    }
+}
+
+@Composable
+fun SongRow(
+    s: Song,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    click: () -> Unit,
+    more: () -> Unit,
+    end: @Composable () -> Unit = { IconTap(Icons.Rounded.MoreVert, "Opciones", muted, more) },
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .combinedClickable(onClick = click, onLongClick = more)
+            .padding(vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Cover(s, Modifier.size(54.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Label(s.title, color = if (active) accent else Color.White)
+            Label(s.artist.ifBlank { s.name }, true)
+        }
+        Label(s.duration.clock(), true)
+        end()
+    }
+}
+
+@Composable
+fun Prompt(title: String, initial: String = "", save: (String) -> Unit, close: () -> Unit) {
+    var text by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(title) },
+        text = { OutlinedTextField(text, { text = it }, singleLine = true) },
+        confirmButton = {
+            TextButton(
+                {
+                    save(text.trim())
+                    close()
+                },
+                enabled = text.isNotBlank(),
+            ) {
+                Text("Guardar")
+            }
+        },
+        dismissButton = { TextButton(close) { Text("Cancelar") } },
+    )
+}
+
+@Composable
+fun SonoraScreen(vm: MusicModel) {
+    val app = vm.app
+    val all by vm.songs.collectAsStateWithLifecycle()
+    val people by vm.people.collectAsStateWithLifecycle()
+    val lists by remember { vm.db.playlists() }.collectAsStateWithLifecycle(emptyList())
+    val prefs by app.settings.collectAsStateWithLifecycle()
+    val allowed by vm.allowed.collectAsStateWithLifecycle()
+    val scanning by vm.scanning.collectAsStateWithLifecycle()
+    val service by app.playback.collectAsStateWithLifecycle()
+    val liveState =
+        service?.state?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(SessionState()) }
+    // Only the scrubber, progress bars and lyric view need continuous clock updates.
+    val state by remember(liveState) { derivedStateOf { liveState.value.copy(position = 0) } }
+    val byId = remember(all) { all.associateBy { it.id } }
+    val playing = byId[state.current?.song]
+    val stack = vm.stack
+    val page = stack.last()
+    val back = {
+        if (stack.size > 1) stack.removeAt(stack.lastIndex)
+        Unit
+    }
+    val go: (String) -> Unit = { if (it != page) stack.add(it) }
+    BackHandler(stack.size > 1, onBack = back)
+    var menu by remember { mutableStateOf<Song?>(null) }
+    var editor by rememberSaveable { mutableStateOf<String?>(null) }
+    var addTo by remember { mutableStateOf<Song?>(null) }
+    val snack = remember { SnackbarHostState() }
+    LaunchedEffect(app) { app.messages.collect { launch { snack.showSnackbar(it) } } }
+    val request = rememberLauncherForActivityResult(RequestPermission()) { vm.sync() }
+    val read = rememberLauncherForActivityResult(OpenDocument()) { it?.let(vm::read) }
+    val write = rememberLauncherForActivityResult(CreateDocument("*/*")) { it?.let(vm::write) }
+    val tree =
+        rememberLauncherForActivityResult(OpenDocumentTree()) { uri ->
+            if (uri != null)
+                vm.task {
+                    app.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                    app.set("tree", uri)
+                    vm.message("${app.indexLyrics(uri)} letras vinculadas")
+                }
+        }
+    val consent =
+        rememberLauncherForActivityResult(StartIntentSenderForResult()) {
+            if (it.resultCode == Activity.RESULT_OK) {
+                vm.saveEdit()
+                back()
+            } else {
+                vm.pending.value = null
+                vm.message("Permiso rechazado. No se modificó el archivo.")
+            }
+        }
+    val deleteConsent =
+        rememberLauncherForActivityResult(StartIntentSenderForResult()) {
+            if (it.resultCode == Activity.RESULT_OK) vm.sync(true)
+            else vm.message("Eliminación cancelada")
+        }
+    val a =
+        Actions(
+            vm,
+            service,
+            liveState,
+            state,
+            all,
+            people,
+            prefs,
+            lists,
+            go,
+            back,
+            { menu = it },
+            { edit ->
+                vm.pending.value = edit
+                runCatching {
+                        val pending =
+                            MediaStore.createWriteRequest(
+                                app.contentResolver,
+                                listOf(edit.before.location),
+                            )
+                        consent.launch(IntentSenderRequest.Builder(pending).build())
+                    }
+                    .onFailure { vm.message("Archivo sin permiso de escritura") }
+            },
+            { s ->
+                runCatching {
+                        deleteConsent.launch(
+                            IntentSenderRequest.Builder(
+                                    MediaStore.createDeleteRequest(
+                                        app.contentResolver,
+                                        listOf(s.location),
+                                    )
+                                )
+                                .build()
+                        )
+                    }
+                    .onFailure { vm.message("No se pudo solicitar la eliminación") }
+            },
+            { name, body ->
+                vm.export = body
+                write.launch(name)
+            },
+            { read.launch(arrayOf("*/*")) },
+            { tree.launch(null) },
+            snack,
+        )
+
+    val theme = prefs["theme"] ?: "spotify"
+    val base = themes[theme]?.second ?: themes.getValue("spotify").second
+    val tint by
+        produceState(base, theme, playing?.id, playing?.generation) {
+            value = base
+            if (theme == "auto" && playing != null)
+                value =
+                    withContext(Dispatchers.IO) {
+                        val bitmap =
+                            app.art(playing)?.let {
+                                android.graphics.BitmapFactory.decodeFile(it.path)
+                            } ?: return@withContext base
+                        val color =
+                            Color(Palette.from(bitmap).generate().getDominantColor(base.toArgb()))
+                        if (color.luminance() < .32f) lerp(color, Color.White, .52f) else color
+                    }
+        }
+    val primary by animateColorAsState(tint, label = "Carátula")
+    MaterialTheme(
+        colorScheme =
+            darkColorScheme(
+                primary = primary,
+                onPrimary = ink,
+                background = ink,
+                surface = panel,
+                onSurface = Color.White,
+            )
+    ) {
+        val tabs =
+            mapOf(
+                "Inicio" to Icons.Rounded.Home,
+                "Buscar" to Icons.Rounded.Search,
+                "Biblioteca" to Icons.Rounded.LibraryMusic,
+                "Mi Mix" to Icons.Rounded.BarChart,
+            )
+        Scaffold(
+            snackbarHost = { SnackbarHost(snack) },
+            containerColor = ink,
+            bottomBar = {
+                if (page in tabs)
+                    Column(Modifier.navigationBarsPadding().background(ink)) {
+                        if (playing != null) Mini(a, playing)
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                        ) {
+                            tabs.forEach { (name, icon) ->
+                                val color = if (page == name) primary else muted
+                                Column(
+                                    Modifier.weight(1f)
+                                        .clickable {
+                                            stack.clear()
+                                            stack.add(name)
+                                        }
+                                        .padding(vertical = 10.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Icon(icon, null, tint = color)
+                                    Text(name, color = color, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+            },
+        ) { padding ->
+            Column(
+                Modifier.fillMaxSize()
+                    .padding(padding)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                primary.copy(
+                                    alpha =
+                                        if (page == "Reproductor" || page == "Letras") .29f
+                                        else .09f
+                                ),
+                                ink,
+                            )
+                        )
+                    )
+                    .padding(horizontal = 18.dp)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().height(68.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (page !in tabs)
+                        IconTap(
+                            if (page == "Reproductor") Icons.Rounded.KeyboardArrowDown
+                            else Icons.AutoMirrored.Rounded.ArrowBack,
+                            "Volver",
+                            run = back,
+                        )
+                    Text(
+                        if (page == "Inicio") "Sonora" else page,
+                        Modifier.weight(1f),
+                        fontSize = 27.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = (-.8).sp,
+                        maxLines = 1,
+                    )
+                    if (scanning)
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    if (page in tabs) IconTap(Icons.Rounded.Settings, "Ajustes") { go("Ajustes") }
+                    else if (playing != null)
+                        IconTap(Icons.Rounded.MoreVert, "Opciones") { menu = playing }
+                }
+                when {
+                    !allowed && page != "Ajustes" ->
+                        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+                            Icon(
+                                Icons.Rounded.GraphicEq,
+                                null,
+                                Modifier.size(88.dp),
+                                tint = primary,
+                            )
+                            Heading("Toda tu música, sin conexión")
+                            Text(
+                                "Permite que Sonora lea los archivos de audio de este dispositivo.",
+                                color = muted,
+                            )
+                            Button(
+                                { request.launch(audioPermission) },
+                                Modifier.padding(vertical = 20.dp),
+                            ) {
+                                Text("Acceder a mi música")
+                            }
+                        }
+                    page == "Ajustes" -> Settings(a)
+                    page == "Editar archivo" ->
+                        byId[editor]?.let { Editor(a, it) } ?: Text("Archivo no disponible")
+                    page == "Ecualizador" -> Equalizer(a)
+                    page == "Cola" -> QueueScreen(a, byId)
+                    page == "Reproductor" && playing != null -> PlayerScreen(a, playing)
+                    page == "Letras" && playing != null ->
+                        key(playing.id) { LyricsScreen(a, playing) }
+                    else -> LibraryScreen(a, page)
+                }
+            }
+        }
+        menu?.let { s ->
+            Menu(
+                a,
+                s,
+                { menu = null },
+                {
+                    editor = s.id
+                    go("Editar archivo")
+                },
+                { addTo = s },
+            )
+        }
+        addTo?.let { s -> AddDialog(a, s) { addTo = null } }
+        val plan by vm.preview.collectAsStateWithLifecycle()
+        plan?.let { p ->
+            AlertDialog(
+                onDismissRequest = { vm.preview.value = null },
+                title = { Text("Revisar importación") },
+                text = {
+                    Text(
+                        "${p.people.size} pistas vinculadas · ${p.lists.size} listas · ${p.missing} sin vincular. Se reemplazarán los ajustes y datos personales incluidos. Las listas existentes se conservan."
+                    )
+                },
+                confirmButton = {
+                    TextButton({
+                        vm.preview.value = null
+                        vm.restore(p)
+                    }) {
+                        Text("Importar")
+                    }
+                },
+                dismissButton = { TextButton({ vm.preview.value = null }) { Text("Cancelar") } },
+            )
+        }
+    }
+}

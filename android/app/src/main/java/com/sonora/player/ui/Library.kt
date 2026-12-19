@@ -1,0 +1,506 @@
+@file:OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalFoundationApi::class,
+    ExperimentalLayoutApi::class,
+)
+
+package com.sonora.player.ui
+
+import androidx.activity.compose.*
+import androidx.activity.result.contract.ActivityResultContracts.*
+import androidx.compose.animation.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sonora.player.*
+import com.sonora.player.data.*
+import com.sonora.player.domain.*
+import com.sonora.player.player.*
+import com.sonora.player.util.*
+import kotlin.math.*
+import kotlinx.coroutines.*
+
+@Composable
+fun Menu(a: Actions, s: Song, close: () -> Unit, edit: () -> Unit, add: () -> Unit) {
+    val p = a.personal(s)
+    var mood by remember { mutableStateOf(false) }
+    ModalBottomSheet(onDismissRequest = close, containerColor = panel) {
+        Column(Modifier.padding(horizontal = 20.dp).verticalScroll(rememberScrollState())) {
+            Label(s.title)
+            Label(s.name, true)
+            val options =
+                linkedMapOf<String, () -> Unit>(
+                    "Reproducir siguiente" to { a.player?.add(s, true) },
+                    "Añadir a la cola" to { a.player?.add(s, false) },
+                    (if (p.favorite) "Quitar de favoritos" else "Marcar favorita") to { a.fav(s) },
+                    "Añadir a playlist" to add,
+                    "Editar archivo" to edit,
+                    "Ver artista" to { a.navigate("Artistas · " + s.artist) },
+                    "Ver álbum" to { a.navigate("Álbumes · " + s.album) },
+                    (if (p.hidden) "Mostrar" else "Ocultar sin borrar") to
+                        {
+                            a.vm.update(s.id) { it.copy(hidden = !it.hidden) }
+                        },
+                    "Eliminar del dispositivo" to { a.delete(s) },
+                )
+            TextButton({ mood = true }) {
+                Text("Etiquetas · ${p.moods.ifBlank { "Gym, Camino, Noche…" }}")
+            }
+            options.forEach { (name, action) ->
+                Text(
+                    name,
+                    Modifier.fillMaxWidth()
+                        .clickable {
+                            close()
+                            action()
+                        }
+                        .padding(vertical = 13.dp),
+                    color = if (name.startsWith("Eliminar")) Color(0xffff7676) else Color.White,
+                )
+            }
+        }
+    }
+    if (mood)
+        Prompt(
+            "Etiquetas separadas por coma",
+            p.moods,
+            { v -> a.vm.update(s.id) { it.copy(moods = v) } },
+        ) {
+            mood = false
+            close()
+        }
+}
+
+@Composable
+fun AddDialog(a: Actions, s: Song, close: () -> Unit) {
+    var create by remember { mutableStateOf(false) }
+    fun save(name: String) {
+        val ids = a.lists.find { it.name == name }?.ids().orEmpty()
+        a.vm.task { a.vm.db.save(playlist(name, ids + s.id)) }
+        close()
+    }
+    if (create) Prompt("Nueva playlist", "", ::save, close)
+    else
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text("Añadir a playlist") },
+            text = {
+                LazyColumn {
+                    items(a.lists) { list -> TextButton({ save(list.name) }) { Text(list.name) } }
+                }
+            },
+            confirmButton = { TextButton({ create = true }) { Text("Crear playlist") } },
+        )
+}
+
+@Composable
+fun LibraryScreen(a: Actions, page: String) {
+    val vm = a.vm
+    val query by vm.query.collectAsStateWithLifecycle()
+    val matches by vm.matches.collectAsStateWithLifecycle()
+    val lyricIds by remember { vm.db.withLyrics() }.collectAsStateWithLifecycle(emptyList())
+    val scope = rememberCoroutineScope()
+    val groups = listOf("Canciones", "Playlists", "Carpetas", "Álbumes", "Artistas", "Etiquetas")
+    val smart =
+        listOf(
+            "Favoritas",
+            "Más escuchadas",
+            "Recientes",
+            "Nunca reproducidas",
+            "Añadidas recientemente",
+            "Olvidadas",
+            "Con letra",
+            "Sin letra",
+            "Ocultas",
+        )
+    var category by vm.category
+    var sort by rememberSaveable { mutableStateOf("Título") }
+    var create by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf(false) }
+    val type = page.substringBefore(" · ")
+    val detail = page.substringAfter(" · ", "")
+    val list = a.lists.find { type == "Playlists" && it.name == detail }
+    val visible =
+        remember(a.songs, a.people, a.prefs) {
+            a.songs.filter {
+                !a.personal(it).hidden &&
+                    it.duration >= (a.prefs["minimum"]?.toIntOrNull() ?: 30) * 1000L &&
+                    matchesFolder(
+                        it.folder,
+                        a.prefs["include"].orEmpty(),
+                        a.prefs["exclude"].orEmpty(),
+                    )
+            }
+        }
+    val grouped =
+        remember(visible, category, a.lists) {
+            when (category) {
+                "Playlists" -> a.lists.associate { it.name to it.ids().size }
+                "Carpetas" -> visible.groupingBy { it.folder }.eachCount()
+                "Álbumes" -> visible.groupingBy { it.album }.eachCount()
+                "Artistas" -> visible.groupingBy { it.artist }.eachCount()
+                "Etiquetas" ->
+                    visible
+                        .flatMap { a.personal(it).moods.split(',') }
+                        .map(String::trim)
+                        .filter(String::isNotBlank)
+                        .groupingBy { it }
+                        .eachCount()
+                else -> emptyMap()
+            }.toSortedMap()
+        }
+    var exact by remember { mutableStateOf<Set<String>?>(null) }
+    val rows =
+        remember(visible, page, sort, matches, query, list, lyricIds, exact) {
+            val ordered =
+                when (sort) {
+                    "Duración" -> visible.sortedByDescending { it.duration }
+                    "Fecha" -> visible.sortedByDescending { it.added }
+                    "Artista" -> visible.sortedBy { it.artist }
+                    "Reproducciones" -> visible.sortedByDescending { a.personal(it).plays }
+                    else -> visible
+                }
+            when (type) {
+                "Buscar" ->
+                    if (query.isBlank()) emptyList() else ordered.filter { it.id in matches }
+                "Favoritas" -> ordered.filter { a.personal(it).favorite }
+                "Más escuchadas",
+                "Mi Mix" ->
+                    visible
+                        .filter { a.personal(it).plays > 0 }
+                        .sortedByDescending { a.personal(it).plays }
+                "Recientes" ->
+                    visible
+                        .filter { a.personal(it).last > 0 }
+                        .sortedByDescending { a.personal(it).last }
+                "Nunca reproducidas" -> ordered.filter { a.personal(it).plays == 0 }
+                "Añadidas recientemente" -> visible.sortedByDescending { it.added }.take(100)
+                "Olvidadas" ->
+                    ordered.filter {
+                        a.personal(it).last in 1 until System.currentTimeMillis() - 2592000000L
+                    }
+                "Con letra",
+                "Sin letra" ->
+                    lyricIds.toSet().let { ids ->
+                        ordered.filter { (it.id in ids) == (type == "Con letra") }
+                    }
+                "Ocultas" -> a.songs.filter { a.personal(it).hidden }
+                "Playlists" ->
+                    visible
+                        .associateBy { it.id }
+                        .let { map -> list?.ids()?.mapNotNull(map::get).orEmpty() }
+                "Carpetas" -> ordered.filter { it.folder == detail }
+                "Álbumes" -> ordered.filter { it.album == detail }
+                "Artistas" -> ordered.filter { it.artist == detail }
+                "Etiquetas" ->
+                    ordered.filter { detail in a.personal(it).moods.split(',').map(String::trim) }
+                "Duplicados" ->
+                    if (exact != null) ordered.filter { it.id in exact!! }
+                    else
+                        visible
+                            .groupBy { it.title.lowercase() to it.artist.lowercase() }
+                            .values
+                            .filter { it.size > 1 }
+                            .flatten()
+                else -> ordered
+            }
+        }
+    val groupedPage = page == "Biblioteca" && category != "Canciones"
+    val scroll = rememberLazyListState()
+    LaunchedEffect(page, category) { scroll.scrollToItem(0) }
+    LazyColumn(
+        state = scroll,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 26.dp),
+    ) {
+        if (page == "Buscar")
+            item {
+                OutlinedTextField(
+                    query,
+                    { vm.query.value = it },
+                    Modifier.fillMaxWidth(),
+                    shape = round,
+                    leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                    placeholder = { Text("Canciones, artistas, letras…") },
+                    singleLine = true,
+                )
+            }
+        if (page == "Biblioteca")
+            item {
+                Chips(groups, category) { category = it }
+                Spacer(Modifier.height(14.dp))
+            }
+        if (page == "Mi Mix") item { Summary(a) }
+        if (page == "Inicio" || page == "Mi Mix")
+            item {
+                val recent =
+                    remember(visible) {
+                        visible.sortedByDescending { a.personal(it).last }.take(10)
+                    }
+                if (recent.isNotEmpty() && page == "Inicio") {
+                    Heading(
+                        if (a.personal(recent.first()).last > 0) "Vuelve a escuchar"
+                        else "Tu colección"
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        items(recent) { s ->
+                            Column(
+                                Modifier.width(142.dp).clickable {
+                                    a.player?.start(visible, visible.indexOf(s), "Biblioteca")
+                                }
+                            ) {
+                                Cover(s, Modifier.size(142.dp))
+                                Spacer(Modifier.height(6.dp))
+                                Label(s.title)
+                                Label(s.artist, true)
+                            }
+                        }
+                    }
+                }
+                Heading("Hecho para ti")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    (if (page == "Inicio") smart.take(4) else smart + "Duplicados").forEach { name
+                        ->
+                        Row(
+                            Modifier.clip(round)
+                                .background(panel)
+                                .clickable { a.navigate(name) }
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                if (name == "Favoritas") Icons.Rounded.Favorite
+                                else Icons.Rounded.GraphicEq,
+                                null,
+                                tint = accent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Label(name, true, Color.White)
+                        }
+                    }
+                }
+                Heading(if (page == "Inicio") "Canciones" else "Tu top")
+            }
+        if (groupedPage) {
+            if (category == "Playlists")
+                item { TextButton({ create = true }) { Text("＋ Nueva playlist") } }
+            items(grouped.keys.toList()) { key ->
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clickable { a.navigate("$category · $key") }
+                        .padding(vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.LibraryMusic, null, tint = accent)
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Label(key.ifBlank { "Sin identificar" })
+                    }
+                    Label(grouped[key].toString(), true)
+                }
+            }
+        } else {
+            if (page == "Duplicados")
+                item {
+                    Text(
+                        if (exact == null) "Posibles coincidencias por título y artista"
+                        else "Archivos idénticos verificados por SHA-256"
+                    )
+                    TextButton({
+                        scope.launch {
+                            vm.message("Comparando archivos…")
+                            exact =
+                                withContext(Dispatchers.IO) {
+                                    visible
+                                        .groupBy { it.size }
+                                        .values
+                                        .filter { it.size > 1 }
+                                        .flatMap { sameSize ->
+                                            sameSize
+                                                .groupBy {
+                                                    runCatching {
+                                                            a.app.contentResolver
+                                                                .openInputStream(it.location)
+                                                                ?.digest()
+                                                        }
+                                                        .getOrNull()
+                                                }
+                                                .filter { it.key != null && it.value.size > 1 }
+                                                .values
+                                                .flatten()
+                                                .map { it.id }
+                                        }
+                                        .toSet()
+                                }
+                        }
+                    }) {
+                        Text("Verificar contenido exacto")
+                    }
+                }
+            if (list != null)
+                item {
+                    Chips(listOf("Exportar TXT", "Exportar M3U", "Eliminar lista")) { option ->
+                        if (option.startsWith("Eliminar")) confirm = true
+                        else
+                            a.write("${list.name}.${option.takeLast(3).lowercase()}") {
+                                rows.export(option.endsWith("M3U"))
+                            }
+                    }
+                }
+            if (page == "Biblioteca")
+                item {
+                    Chips(
+                        listOf("Título", "Artista", "Fecha", "Duración", "Reproducciones"),
+                        sort,
+                    ) {
+                        sort = it
+                    }
+                }
+            if (rows.isEmpty())
+                item {
+                    Text(
+                        if (page == "Buscar") "Busca en la música y en las letras locales"
+                        else "No hay canciones aquí. Revisa los filtros en Ajustes.",
+                        Modifier.padding(vertical = 24.dp),
+                        color = muted,
+                    )
+                }
+            itemsIndexed(rows) { i, s ->
+                Column {
+                    SongRow(
+                        s,
+                        a.state.current?.song == s.id,
+                        click = { a.player?.start(rows, i, page) },
+                        more = { a.menu(s) },
+                    )
+                    if (page == "Duplicados")
+                        Text(
+                            s.folder + s.name + " · " + s.size / 1024 + " KB",
+                            color = muted,
+                            fontSize = 12.sp,
+                        )
+                    if (list != null) {
+                        fun change(delta: Int) {
+                            val ids = list.ids().toMutableList()
+                            val old =
+                                ids.withIndex()
+                                    .filter { it.value == s.id }[
+                                        rows.take(i).count { it.id == s.id }]
+                                    .index
+                            val id = ids.removeAt(old)
+                            if (delta != 0) ids.add((old + delta).coerceIn(0, ids.size), id)
+                            vm.task { vm.db.save(playlist(list.name, ids)) }
+                        }
+                        Row {
+                            IconTap(Icons.Rounded.ArrowUpward, "Subir") { change(-1) }
+                            IconTap(Icons.Rounded.ArrowDownward, "Bajar") { change(1) }
+                            TextButton({ change(0) }) { Text("Quitar de la lista") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (create)
+        Prompt(
+            "Nueva playlist",
+            "",
+            { name ->
+                if (a.lists.none { it.name == name })
+                    vm.task { vm.db.save(playlist(name, emptyList())) }
+                else vm.message("Esa lista ya existe")
+            },
+        ) {
+            create = false
+        }
+    if (confirm && list != null)
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("¿Eliminar esta lista?") },
+            confirmButton = {
+                TextButton({
+                    vm.task { vm.db.delete(list) }
+                    confirm = false
+                    a.back()
+                }) {
+                    Text("Eliminar")
+                }
+            },
+        )
+}
+
+@Composable
+fun Summary(a: Actions) {
+    var days by remember { mutableIntStateOf(7) }
+    Chips(listOf("7 días", "30 días", "365 días"), "$days días") {
+        days = it.substringBefore(' ').toInt()
+    }
+    val history by
+        remember(days) { a.vm.db.history(System.currentTimeMillis() - days * 86400000L) }
+            .collectAsStateWithLifecycle(emptyList())
+    val map = remember(a.songs) { a.songs.associateBy { it.id } }
+    val listened = history.sumOf { it.ms }
+    Column(
+        Modifier.padding(vertical = 14.dp)
+            .fillMaxWidth()
+            .clip(round)
+            .background(accent.copy(alpha = .15f))
+            .padding(18.dp)
+    ) {
+        Text(
+            "${listened/3600000} h ${listened/60000%60} min",
+            fontSize = 32.sp,
+            fontWeight = FontWeight.Black,
+            color = accent,
+        )
+        Label("Tiempo escuchado · ${history.map {it.song}.distinct().size} canciones", true)
+        Label("${a.people.values.sumOf {it.plays}} reproducciones en total", true)
+        val daysOfWeek =
+            history.groupBy {
+                java.time.Instant.ofEpochMilli(it.time)
+                    .atZone(java.time.ZoneId.systemDefault())
+                    .dayOfWeek
+                    .value
+            }
+        val values = (1..7).map { daysOfWeek[it].orEmpty().sumOf { it.ms } }
+        Row(Modifier.height(96.dp), verticalAlignment = Alignment.Bottom) {
+            values.forEachIndexed { i, v ->
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier.width(18.dp)
+                            .height((3 + 60f * v / (values.max().coerceAtLeast(1))).dp)
+                            .background(accent, round)
+                    )
+                    Label("LMXJVSD"[i].toString(), true)
+                }
+            }
+        }
+        for ((title, field) in
+            listOf("Artista" to Song::artist, "Álbum" to Song::album, "Género" to Song::genre)) {
+            val top =
+                history
+                    .groupBy { map[it.song]?.let(field)?.ifBlank { null } }
+                    .filterKeys { it != null }
+                    .maxByOrNull { it.value.sumOf { l -> l.ms } }
+                    ?.key
+            if (top != null) Label("$title · $top")
+        }
+    }
+}

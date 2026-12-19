@@ -1,0 +1,6 @@
+Sonora includes selected AndroidX rounded icons (Android Open Source Project),
+adapted from material-icons-extended 1.7.8, and the Android TagLib adapter
+io.github.kyant0:taglib:1.0.5 (https://github.com/Kyant0/taglib).
+See AndroidX.txt for the Apache 2.0 license.
+The native TagLib library is distributed under the GNU LGPL 2.1.
+See TagLib-LGPL-2.1.txt and https://github.com/taglib/taglib.

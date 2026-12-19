@@ -1,0 +1,68 @@
+package com.sonora.player.player
+
+import androidx.media3.common.*
+import com.sonora.player.data.*
+import com.sonora.player.domain.*
+import org.json.*
+
+data class SessionState(
+    val entries: List<Entry> = emptyList(),
+    val index: Int = -1,
+    val position: Long = 0,
+    val playing: Boolean = false,
+    val repeat: Int = 0,
+    val shuffle: Boolean = false,
+    val a: Long? = null,
+    val b: Long? = null,
+    val sleep: String = "",
+) {
+    val current
+        get() = entries.getOrNull(index)
+
+    fun encode() =
+        JSONObject()
+            .put(
+                "queue",
+                JSONArray().apply {
+                    entries.forEach {
+                        put(JSONArray(listOf(it.song, it.source, it.order, it.manual, it.key)))
+                    }
+                },
+            )
+            .put("index", index)
+            .put("position", position)
+            .put("repeat", repeat)
+            .put("shuffle", shuffle)
+            .toString()
+}
+
+fun decode(text: String): SessionState {
+    val json = JSONObject(text)
+    val array = json.getJSONArray("queue")
+    val items =
+        List(array.length()) {
+            val e = array.getJSONArray(it)
+            Entry(e.getString(0), e.getString(1), e.getInt(2), e.getBoolean(3), e.getString(4))
+        }
+    return SessionState(
+        items,
+        json.getInt("index"),
+        json.getLong("position"),
+        repeat = json.optInt("repeat").coerceIn(0, 2),
+        shuffle = json.optBoolean("shuffle"),
+    )
+}
+
+fun Song.item(entry: Entry, art: String? = null) =
+    MediaItem.Builder()
+        .setMediaId(entry.key)
+        .setUri(uri)
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(title)
+                .setArtist(artist)
+                .setAlbumTitle(album)
+                .setArtworkUri(art?.let { android.net.Uri.fromFile(java.io.File(it)) })
+                .build()
+        )
+        .build()
