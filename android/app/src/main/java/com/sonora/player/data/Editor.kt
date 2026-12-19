@@ -8,6 +8,7 @@ import android.provider.MediaStore.Audio.Media as Audio
 import com.kyant.taglib.*
 import com.sonora.player.Sonora
 import com.sonora.player.domain.fileName
+import com.sonora.player.util.reuseCover
 import java.io.*
 import java.security.MessageDigest
 import kotlinx.coroutines.*
@@ -42,8 +43,9 @@ private fun File.fd(write: Boolean = false) =
         .detachFd()
 
 private fun Sonora.prepare(file: File, edit: Edit) {
-    val tags =
-        checkNotNull(TagLib.getMetadata(file.fd(), false)) { "Formato incompatible" }.propertyMap
+    // Snapshot every image before writing text tags. Some formats rebuild the tag block.
+    val original = checkNotNull(TagLib.getMetadata(file.fd(), true)) { "Formato incompatible" }
+    val tags = original.propertyMap
     val target = edit.after
     val fields =
         mapOf(
@@ -58,25 +60,33 @@ private fun Sonora.prepare(file: File, edit: Edit) {
         else if (tags[key]?.firstOrNull() != value) tags[key] = arrayOf(value)
     }
     check(TagLib.savePropertyMap(file.fd(true), tags)) { "No se pudieron escribir las etiquetas" }
-    edit.cover?.let { uri ->
-        val mime = contentResolver.getType(uri)
-        require(mime == "image/jpeg" || mime == "image/png") { "Usa una imagen JPEG o PNG" }
-        val bytes =
-            checkNotNull(contentResolver.openInputStream(uri)).use { input ->
-                val out = ByteArrayOutputStream()
-                val buffer = ByteArray(8192)
-                while (out.size() <= 8_000_000) {
-                    val n = input.read(buffer)
-                    if (n < 0) break
-                    out.write(buffer, 0, n)
+    val expected =
+        edit.cover?.let { uri ->
+            val mime = contentResolver.getType(uri)
+            require(mime == "image/jpeg" || mime == "image/png") { "Usa una imagen JPEG o PNG" }
+            val bytes =
+                checkNotNull(contentResolver.openInputStream(uri)).use { input ->
+                    val out = ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    while (out.size() <= 8_000_000) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        out.write(buffer, 0, n)
+                    }
+                    out.toByteArray()
                 }
-                out.toByteArray()
-            }
-        require(bytes.size in 1..8_000_000) { "La imagen debe ocupar menos de 8 MB" }
-        val other = TagLib.getPictures(file.fd()).filter { it.pictureType != "Front Cover" }
-        val front = Picture(bytes, "", "Front Cover", mime)
-        check(TagLib.savePictures(file.fd(true), arrayOf(front, *other.toTypedArray())))
-        check(TagLib.getFrontCover(file.fd())?.data?.contentEquals(bytes) == true)
+            require(bytes.size in 1..8_000_000) { "La imagen debe ocupar menos de 8 MB" }
+            val other = original.pictures.filter { it.pictureType != "Front Cover" }
+            arrayOf(Picture(bytes, "", "Front Cover", mime), *other.toTypedArray())
+        } ?: original.pictures
+    // Work only on the staged copy. Never rename or overwrite the source if art is lost.
+    if (expected.isNotEmpty() && !expected.contentEquals(TagLib.getPictures(file.fd()))) {
+        check(
+            TagLib.savePictures(file.fd(true), expected) &&
+                expected.contentEquals(TagLib.getPictures(file.fd()))
+        ) {
+            "No se pudo conservar la carátula. El archivo original sigue intacto."
+        }
     }
     val read = checkNotNull(TagLib.getMetadata(file.fd(), false)).propertyMap
     check(fields.all { (key, v) -> read[key]?.firstOrNull().orEmpty() == v }) {
@@ -233,6 +243,7 @@ suspend fun Sonora.commit(edit: Edit, busy: (String) -> Boolean): String =
                         generation = result.generation,
                         size = result.size,
                     )
+            if (!edit.recover && edit.cover == null) reuseCover(old, confirmed)
             db.refresh(confirmed)
             if (!path.isNullOrBlank())
                 MediaScannerConnection.scanFile(this@commit, arrayOf(path), null, null)

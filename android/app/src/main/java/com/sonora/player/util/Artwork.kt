@@ -3,30 +3,83 @@ package com.sonora.player.util
 import android.content.Context
 import android.graphics.*
 import android.util.Size
+import com.kyant.taglib.TagLib
 import com.sonora.player.data.*
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.file.Files
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
 private val permits = Semaphore(3)
 
+private const val COVER_SIZE = 768
+
+private fun Context.cachedCover(song: Song) =
+    File(cacheDir, "covers/${song.id}-${song.generation}.jpg")
+
+// Keep the displayed thumbnail across a MediaStore generation change, including
+// album art supplied by Android that isn't embedded in the track.
+internal fun Context.reuseCover(before: Song, after: Song) {
+    if (before.generation == after.generation) return
+    val previous = cachedCover(before)
+    if (previous.length() > 0) {
+        // Atomic, without copying the image. Cache eviction must never fail the edit.
+        runCatching { Files.createLink(cachedCover(after).toPath(), previous.toPath()) }
+    }
+}
+
+private fun Context.embeddedCover(song: Song): Bitmap? {
+    val fd = contentResolver.openFileDescriptor(song.location, "r") ?: return null
+    val bytes = TagLib.getFrontCover(fd.detachFd())?.data ?: return null
+    return ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) {
+        decoder,
+        info,
+        _ ->
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        val size = info.size
+        val scale = maxOf(size.width, size.height) / COVER_SIZE.toDouble()
+        if (scale > 1)
+            decoder.setTargetSize(
+                (size.width / scale).toInt().coerceAtLeast(1),
+                (size.height / scale).toInt().coerceAtLeast(1),
+            )
+    }
+}
+
 suspend fun Context.art(song: Song): File? =
     withContext(Dispatchers.IO) {
-        val dir = File(cacheDir, "covers").apply { mkdirs() }
-        val file = File(dir, "${song.id}-${song.generation}.jpg")
+        val file = cachedCover(song)
+        val dir = file.parentFile!!.apply { mkdirs() }
         permits.withPermit {
-            if (!file.exists())
-                runCatching {
-                        val image =
-                            contentResolver.loadThumbnail(song.location, Size(768, 768), null)
-                        val temp = File.createTempFile("art", null, dir)
+            if (file.length() > 0) return@withPermit file
+            // MediaStore may still be scanning after a rename or a metadata update.
+            // Retry legacy empty entries and never cache a failed lookup as a file.
+            try {
+                val image =
+                    try {
+                        contentResolver.loadThumbnail(
+                            song.location,
+                            Size(COVER_SIZE, COVER_SIZE),
+                            null,
+                        )
+                    } catch (_: Exception) {
+                        null
+                    } ?: embeddedCover(song) ?: return@withPermit null
+                val temp = File.createTempFile("art", null, dir)
+                try {
+                    val written =
                         temp.outputStream().use {
                             image.compress(Bitmap.CompressFormat.JPEG, 90, it)
                         }
-                        temp.renameTo(file)
-                    }
-                    .onFailure { file.createNewFile() }
+                    if (written && temp.length() > 0) temp.renameTo(file)
+                } finally {
+                    temp.delete()
+                }
+            } catch (_: Exception) {
+                // Missing or unreadable artwork can be retried on the next request.
+            }
             file.takeIf { it.length() > 0 }
         }
     }
