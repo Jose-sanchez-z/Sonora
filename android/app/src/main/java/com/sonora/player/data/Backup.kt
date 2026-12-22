@@ -6,6 +6,7 @@ import com.sonora.player.Sonora
 import com.sonora.player.domain.trackMatches
 import com.sonora.player.player.*
 import com.sonora.player.preferences
+import java.util.Base64
 import kotlinx.coroutines.flow.first
 import org.json.*
 
@@ -62,7 +63,11 @@ suspend fun Sonora.backup(state: SessionState): String {
     }
     val lists = JSONArray()
     db.playlists().first().forEach {
-        lists.put(JSONObject().put("name", it.name).put("ids", JSONArray(it.entries)))
+        val row = JSONObject().put("name", it.name).put("ids", JSONArray(it.entries))
+        db.playlistCover(it.name).first()?.let { cover ->
+            row.put("cover", Base64.getEncoder().encodeToString(cover.jpeg))
+        }
+        lists.put(row)
     }
     val history = JSONArray()
     db.history(0).first().forEach { history.put(JSONArray(listOf(it.song, it.time, it.ms))) }
@@ -90,6 +95,7 @@ data class Restore(
     val history: List<Listen>,
     val session: SessionState?,
     val missing: Int,
+    val covers: Map<Int, ByteArray> = emptyMap(),
 )
 
 fun preview(text: String, songs: List<Song>, name: String): Restore {
@@ -153,9 +159,21 @@ fun preview(text: String, songs: List<Song>, name: String): Restore {
                 else null
     }
     val lists = j.getJSONArray("lists")
+    val covers = mutableMapOf<Int, ByteArray>()
     val imported =
         List(lists.length()) { i ->
             val l = lists.getJSONObject(i)
+            val cover = l.optString("cover")
+            if (cover.isNotBlank() && cover.length <= 700000) {
+                runCatching { Base64.getDecoder().decode(cover) }
+                    .getOrNull()
+                    ?.takeIf {
+                        it.size in 4..MAX_PLAYLIST_COVER_BYTES &&
+                            it[0] == 0xff.toByte() &&
+                            it[1] == 0xd8.toByte()
+                    }
+                    ?.let { covers[i] = it }
+            }
             playlist(l.getString("name"), l.getJSONArray("ids").strings().mapNotNull(mapping::get))
         }
     val settings = j.getJSONObject("settings")
@@ -188,7 +206,7 @@ fun preview(text: String, songs: List<Song>, name: String): Restore {
                 s.copy(entries = items, index = items.indexOfFirst { it.key == s.current?.key })
             }
         else null
-    return Restore(people, imported, prefs, history, session, rows.length() - mapping.size)
+    return Restore(people, imported, prefs, history, session, rows.length() - mapping.size, covers)
 }
 
 suspend fun Sonora.applyRestore(plan: Restore) {
@@ -200,11 +218,12 @@ suspend fun Sonora.applyRestore(plan: Restore) {
             l?.let { db.save(it) }
             db.song(p.id)?.let { db.refresh(it) }
         }
-        for (list in plan.lists) {
+        for ((i, list) in plan.lists.withIndex()) {
             var name = list.name
             var n = 2
             while (!names.add(name)) name = "${list.name} (${n++})"
             db.save(list.copy(name = name))
+            plan.covers[i]?.let { db.save(PlaylistCover(name, it)) }
         }
         plan.history.filter { seen.add(it) }.forEach { db.listen(it) }
     }

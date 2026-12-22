@@ -18,6 +18,7 @@ import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.*
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
 import com.sonora.player.data.*
 import com.sonora.player.player.*
 import com.sonora.player.ui.SonoraScreen
@@ -30,12 +31,29 @@ class MainActivity : ComponentActivity() {
     }
 
     private val vm by viewModels<MusicModel>()
-    private val controller = lazy {
-        MediaController.Builder(
-                this,
-                SessionToken(this, ComponentName(this, PlaybackService::class.java)),
-            )
-            .buildAsync()
+    private var controller: ListenableFuture<MediaController>? = null
+
+    private fun connect() {
+        if (isDestroyed || isFinishing) return
+        controller?.let {
+            if (!it.isDone || runCatching { it.get().isConnected }.getOrDefault(false)) return
+            MediaController.releaseFuture(it)
+        }
+        val connection =
+            MediaController.Builder(
+                    this,
+                    SessionToken(this, ComponentName(this, PlaybackService::class.java)),
+                )
+                .buildAsync()
+        controller = connection
+        connection.addListener(
+            {
+                if (controller === connection && runCatching { connection.get() }.isFailure) {
+                    vm.message("No se pudo abrir la sesión de audio")
+                }
+            },
+            mainExecutor,
+        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,21 +62,13 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK),
         )
-        if (savedInstanceState == null) handleIntent(intent)
-        setContent { SonoraScreen(vm) }
-        window.decorView.doOnPreDraw { view ->
-            view.post {
-                if (isDestroyed || isFinishing) return@post
-                val connection = controller.value
-                connection.addListener(
-                    {
-                        runCatching { connection.get() }
-                            .onFailure { vm.message("No se pudo abrir la sesión de audio") }
-                    },
-                    mainExecutor,
-                )
-            }
+        // A restored Activity may have saved state but a fresh ViewModel after process death.
+        if (!vm.initialIntentHandled) {
+            vm.initialIntentHandled = true
+            handleIntent(intent)
         }
+        setContent { SonoraScreen(vm) }
+        window.decorView.doOnPreDraw { view -> view.post { connect() } }
     }
 
     private fun volumeKey(code: Int) =
@@ -80,7 +90,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleIntent(intent)
+        connect()
     }
 
     private fun handleIntent(intent: Intent) {
@@ -91,17 +103,21 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (controller != null) connect()
         vm.sync()
     }
 
     override fun onDestroy() {
-        if (controller.isInitialized()) MediaController.releaseFuture(controller.value)
+        val connection = controller
+        controller = null
+        if (connection != null) MediaController.releaseFuture(connection)
         super.onDestroy()
     }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MusicModel(val app: Sonora) : AndroidViewModel(app) {
+    var initialIntentHandled = false
     val category = androidx.compose.runtime.mutableStateOf("Canciones")
     val stack = androidx.compose.runtime.mutableStateListOf("Inicio")
 

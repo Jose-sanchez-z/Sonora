@@ -19,6 +19,9 @@ import kotlinx.coroutines.*
 private fun Song.target(p: Proposal) =
     copy(name = p.name, title = p.title, artist = p.artist, album = p.album)
 
+private val Song.directory
+    get() = "$volume/$folder"
+
 @Composable
 fun OrganizerScreen(a: Actions) {
     var tab by rememberSaveable { mutableStateOf("Propuestas") }
@@ -53,29 +56,24 @@ private fun Suggestions(a: Actions) {
             proposals + overrides.filterKeys { it in proposals }
         }
     val proposed = remember(plan) { plan.filter { (s, p) -> s != s.target(p) } }
-    val conflicts =
+    fun valid(s: Song, p: Proposal) =
+        p.title.isNotBlank() && runCatching { fileName(s.name, p.name) }.isSuccess
+    fun requested(s: Song, p: Proposal) = (decisions[s] ?: !p.ambiguous) && valid(s, p)
+    // Reserve existing files and only the destinations actually requested by this batch.
+    val names =
         remember(plan, decisions.toMap()) {
-            nameConflicts(
+            NameReservations(
                 plan.map { (s, p) ->
-                    NameTarget(
-                        s.id,
-                        s.volume + "/" + s.folder,
-                        s.name,
-                        if (decisions[s] == false) s.name else p.name,
-                    )
+                    NameTarget(s.id, s.directory, s.name, if (requested(s, p)) p.name else s.name)
                 }
             )
         }
-    fun valid(s: Song, p: Proposal) =
-        p.title.isNotBlank() && runCatching { fileName(s.name, p.name) }.isSuccess
-    fun accepted(s: Song, p: Proposal) =
-        s.id !in conflicts && (decisions[s] ?: !p.ambiguous) && valid(s, p)
+    fun conflict(s: Song, p: Proposal) = names.taken(s.id, s.directory, p.name)
     val chosen =
-        remember(proposed, conflicts, decisions.toMap()) {
-            proposed.filter { (s, p) -> accepted(s, p) }
+        remember(proposed, names) {
+            proposed.filter { (s, p) -> requested(s, p) && !conflict(s, p) }
         }
-    val shown =
-        remember(plan, conflicts) { plan.keys.filter { it in proposed || it.id in conflicts } }
+    val shown = remember(proposed) { proposed.keys.toList() }
     TextButton({ settings = !settings }) {
         Text("Plantilla y limpieza  " + if (settings) "▲" else "▼")
     }
@@ -135,10 +133,10 @@ private fun Suggestions(a: Actions) {
         }
         items(shown, key = { it.id }) { s ->
             val p = plan.getValue(s)
-            val conflict = s.id in conflicts
+            val occupied = conflict(s, p)
             Column(
                 Modifier.fillMaxWidth()
-                    .background(if (conflict) Color(0xff572534) else panel, round)
+                    .background(if (occupied) Color(0xff572534) else panel, round)
                     .padding(14.dp)
             ) {
                 Label(s.folder, true)
@@ -148,9 +146,9 @@ private fun Suggestions(a: Actions) {
                 Text("Después · " + p.name, color = accent)
                 Text(p.title + "  /  " + p.artist + "  /  " + p.album)
                 when {
-                    conflict ->
+                    occupied ->
                         Text(
-                            "Nombre en uso. Añade (2) o el álbum antes de la extensión.",
+                            "Nombre en uso. Pulsa Aceptar para revisar un nombre libre.",
                             color = Color(0xffffb0b0),
                         )
                     !valid(s, p) ->
@@ -158,12 +156,18 @@ private fun Suggestions(a: Actions) {
                     p.ambiguous -> Text("Dudosa · revisa el orden", color = Color(0xffffcf79))
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
-                    val on = accepted(s, p)
+                    val on = s in chosen
                     FilterChip(
                         on,
-                        { decisions[s] = !on },
+                        { if (occupied || !valid(s, p)) editing = s else decisions[s] = !on },
                         { Text(if (on) "✓ Aceptada" else "Aceptar") },
-                        enabled = !conflict && valid(s, p) && s in proposed,
+                        colors =
+                            FilterChipDefaults.filterChipColors(
+                                labelColor = Color.White,
+                                containerColor = accent.copy(alpha = .14f),
+                                selectedContainerColor = accent,
+                                selectedLabelColor = ink,
+                            ),
                     )
                     TextButton({ decisions[s] = false }) { Text("Rechazar") }
                     TextButton({ editing = s }) { Text("Editar") }
@@ -173,16 +177,37 @@ private fun Suggestions(a: Actions) {
     }
     editing?.let { s ->
         val initial = plan[s] ?: return@let
-        var p by remember(s) { mutableStateOf(initial) }
+        val occupied = conflict(s, initial)
+        var p by
+            remember(s) {
+                mutableStateOf(
+                    if (occupied)
+                        initial.copy(name = names.alternative(s.id, s.directory, initial.name))
+                    else initial
+                )
+            }
+        val error =
+            when {
+                p.title.isBlank() -> "Escribe el título de la canción."
+                !valid(s, p) -> "Revisa la extensión, los caracteres y la longitud del nombre."
+                conflict(s, p) ->
+                    "Ya existe un archivo o una propuesta con ese nombre en la carpeta."
+                else -> null
+            }
         AlertDialog(
             onDismissRequest = { editing = null },
             title = { Text("Ajustar propuesta") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (occupied)
+                        Text(
+                            "El nombre propuesto ya está en uso. Revisa la alternativa antes de aceptarla."
+                        )
                     Field("Archivo con extensión", p.name) { p = p.copy(name = it) }
                     Field("Título", p.title) { p = p.copy(title = it) }
                     Field("Artista", p.artist) { p = p.copy(artist = it) }
                     Field("Álbum", p.album) { p = p.copy(album = it) }
+                    if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
                 }
             },
             confirmButton = {
@@ -192,7 +217,7 @@ private fun Suggestions(a: Actions) {
                         decisions[s] = true
                         editing = null
                     },
-                    enabled = valid(s, p),
+                    enabled = error == null,
                 ) {
                     Text("Aceptar")
                 }

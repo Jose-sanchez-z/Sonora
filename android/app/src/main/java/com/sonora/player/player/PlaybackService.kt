@@ -187,6 +187,7 @@ class PlaybackService : MediaSessionService(), Player.Listener {
             state.value.copy(
                 entries = list,
                 index = index,
+                activeSong = main.currentMediaItem?.localConfiguration?.tag as? Song,
                 playing = main.isPlaying,
                 position = main.currentPosition,
                 repeat = main.repeatMode,
@@ -686,7 +687,7 @@ class PlaybackService : MediaSessionService(), Player.Listener {
     override fun onDestroy() {
         flush()
         publish(true)
-        app.playback.value = null
+        app.playback.compareAndSet(this, null)
         scope.cancel()
         main.removeListener(this)
         clearOverlap()

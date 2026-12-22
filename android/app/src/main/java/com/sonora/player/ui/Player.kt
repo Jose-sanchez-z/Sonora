@@ -282,7 +282,12 @@ fun PlayerScreen(a: Actions, s: Song) {
 fun QueueScreen(a: Actions, byId: Map<String, Song>) {
     val p = a.player ?: return
     val s = a.state
-    val current = byId[s.current?.song] ?: return
+    val current = s.nowPlaying(byId) ?: return
+    if (s.current == null) {
+        Heading("Sonando ahora")
+        SongRow(current, true, click = { a.navigate("Reproductor") }, more = { a.menu(current) })
+        return
+    }
     val scroll = rememberLazyListState()
     var save by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()

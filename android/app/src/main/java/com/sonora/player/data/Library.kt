@@ -57,6 +57,20 @@ data class RenameHistory(
 
 @Entity data class Playlist(@PrimaryKey val name: String, val entries: String)
 
+@Entity(
+    foreignKeys =
+        [
+            ForeignKey(
+                entity = Playlist::class,
+                parentColumns = ["name"],
+                childColumns = ["name"],
+                onUpdate = ForeignKey.CASCADE,
+                onDelete = ForeignKey.CASCADE,
+            )
+        ]
+)
+class PlaylistCover(@PrimaryKey val name: String, val jpeg: ByteArray)
+
 @Entity
 data class CursorMark(@PrimaryKey val volume: String, val version: String, val generation: Long)
 
@@ -141,6 +155,21 @@ interface Library {
 
     @Delete suspend fun delete(value: Playlist)
 
+    @Query(
+        "UPDATE Playlist SET name=:newName WHERE name=:oldName AND NOT EXISTS (SELECT 1 FROM Playlist WHERE name=:newName COLLATE NOCASE AND name<>:oldName)"
+    )
+    suspend fun renamePlaylist(oldName: String, newName: String): Int
+
+    @Query("SELECT * FROM PlaylistCover WHERE name=:name")
+    fun playlistCover(name: String): Flow<PlaylistCover?>
+
+    @Upsert suspend fun save(cover: PlaylistCover)
+
+    @Query("DELETE FROM PlaylistCover WHERE name=:name") suspend fun clearCover(name: String)
+
+    @Query("UPDATE Playlist SET entries=:replacement WHERE name=:name AND entries=:previous")
+    suspend fun updatePlaylist(name: String, previous: String, replacement: String): Int
+
     @Upsert suspend fun save(snapshot: Snapshot)
 
     @Query("SELECT json FROM Snapshot WHERE id=1") suspend fun snapshot(): String?
@@ -190,13 +219,14 @@ interface Library {
             Personal::class,
             Lyrics::class,
             Playlist::class,
+            PlaylistCover::class,
             CursorMark::class,
             Snapshot::class,
             Listen::class,
             SearchIndex::class,
         ],
-    version = 2,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    version = 3,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 abstract class Store : RoomDatabase() {
     abstract fun library(): Library

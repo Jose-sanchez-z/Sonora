@@ -15,9 +15,16 @@ data class SessionState(
     val a: Long? = null,
     val b: Long? = null,
     val sleep: String = "",
+    // The actual MediaItem can outlive a Room refresh. Never serialize this in snapshots.
+    val activeSong: Song? = null,
 ) {
     val current
         get() = entries.getOrNull(index)
+
+    fun nowPlaying(library: Map<String, Song>): Song? {
+        val id = current?.song ?: return activeSong
+        return library[id] ?: activeSong?.takeIf { it.id == id }
+    }
 
     fun encode() =
         JSONObject()
@@ -60,6 +67,7 @@ fun decode(text: String): SessionState {
 fun Song.item(entry: Entry, art: String? = null) =
     MediaItem.Builder()
         .setMediaId(entry.key)
+        .setTag(this)
         .setUri(uri)
         .setMediaMetadata(
             MediaMetadata.Builder()

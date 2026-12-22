@@ -1,5 +1,6 @@
 package com.sonora.player
 
+import com.sonora.player.data.Song
 import com.sonora.player.domain.Entry
 import com.sonora.player.player.*
 import kotlin.random.Random
@@ -46,5 +47,33 @@ class QueueLayoutTest {
             decode(SessionState(entries = listOf(duplicate, duplicate), index = 1).encode())
         assertEquals(2, restored.entries.map { it.key }.distinct().size)
         assertEquals(duplicate.song, restored.current?.song)
+    }
+
+    @Test
+    fun currentItemSurvivesAnEmptyCatalogButNeverLeaksToTheNextRow() {
+        val track =
+            Song(
+                "song0",
+                "uri",
+                "primary",
+                1,
+                1,
+                "Sol",
+                "Ana",
+                "Día",
+                "Music/",
+                "Sol.mp3",
+                50000,
+                200,
+                1,
+            )
+        val state = SessionState(rows, index = 0, playing = true, activeSong = track)
+        assertEquals(track, state.nowPlaying(emptyMap()))
+        assertEquals(track, state.copy(playing = false).nowPlaying(emptyMap()))
+        assertEquals(track, state.copy(index = -1).nowPlaying(emptyMap()))
+        val updated = track.copy(title = "Luna")
+        assertEquals(updated, state.nowPlaying(mapOf(track.id to updated)))
+        assertNull(state.copy(index = 1).nowPlaying(emptyMap()))
+        assertNull(decode(state.encode()).nowPlaying(emptyMap()))
     }
 }

@@ -233,10 +233,10 @@ fun SonoraScreen(vm: MusicModel) {
     // Only the scrubber, progress bars and lyric view need continuous clock updates.
     val state by remember(liveState) { derivedStateOf { liveState.value.copy(position = 0) } }
     val byId = remember(all) { all.associateBy { it.id } }
-    val playing = byId[state.current?.song]
+    val playing = state.nowPlaying(byId)
     val stack = vm.stack
-    // The notification can open the activity before Room and Media3 have reconnected.
-    val page = if (stack.last() == "Reproductor" && playing == null) "Inicio" else stack.last()
+    val page = stack.last()
+    val playlistPage = page.startsWith("Playlists · ")
     val back = {
         if (stack.size > 1) stack.removeAt(stack.lastIndex)
         Unit
@@ -392,7 +392,11 @@ fun SonoraScreen(vm: MusicModel) {
             snackbarHost = { SnackbarHost(snack) },
             containerColor = ink,
             bottomBar = {
-                if (page in tabs)
+                if (playlistPage && playing != null)
+                    Box(Modifier.navigationBarsPadding().padding(vertical = 6.dp)) {
+                        Mini(a, playing)
+                    }
+                else if (page in tabs)
                     Column(Modifier.navigationBarsPadding().background(ink)) {
                         if (playing != null) Mini(a, playing)
                         Row(
@@ -427,7 +431,7 @@ fun SonoraScreen(vm: MusicModel) {
                                 primary.copy(
                                     alpha =
                                         if (page == "Reproductor" || page == "Letras") .29f
-                                        else .09f
+                                        else if (playlistPage) .17f else .09f
                                 ),
                                 ink,
                             )
@@ -435,31 +439,33 @@ fun SonoraScreen(vm: MusicModel) {
                     )
                     .padding(horizontal = 18.dp)
             ) {
-                Row(
-                    Modifier.fillMaxWidth().height(68.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (page !in tabs)
-                        IconTap(
-                            if (page == "Reproductor") Icons.Rounded.KeyboardArrowDown
-                            else Icons.AutoMirrored.Rounded.ArrowBack,
-                            "Volver",
-                            run = back,
+                if (!playlistPage)
+                    Row(
+                        Modifier.fillMaxWidth().height(68.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (page !in tabs)
+                            IconTap(
+                                if (page == "Reproductor") Icons.Rounded.KeyboardArrowDown
+                                else Icons.AutoMirrored.Rounded.ArrowBack,
+                                "Volver",
+                                run = back,
+                            )
+                        Text(
+                            if (page == "Inicio") "Sonora" else page,
+                            Modifier.weight(1f),
+                            fontSize = 27.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = (-.8).sp,
+                            maxLines = 1,
                         )
-                    Text(
-                        if (page == "Inicio") "Sonora" else page,
-                        Modifier.weight(1f),
-                        fontSize = 27.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = (-.8).sp,
-                        maxLines = 1,
-                    )
-                    if (scanning)
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    if (page in tabs) IconTap(Icons.Rounded.Settings, "Ajustes") { go("Ajustes") }
-                    else if (playing != null)
-                        IconTap(Icons.Rounded.MoreVert, "Opciones") { menu = playing }
-                }
+                        if (scanning)
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        if (page in tabs)
+                            IconTap(Icons.Rounded.Settings, "Ajustes") { go("Ajustes") }
+                        else if (playing != null)
+                            IconTap(Icons.Rounded.MoreVert, "Opciones") { menu = playing }
+                    }
                 when {
                     !allowed && page != "Ajustes" ->
                         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
@@ -487,7 +493,20 @@ fun SonoraScreen(vm: MusicModel) {
                         byId[editor]?.let { Editor(a, it) } ?: Text("Archivo no disponible")
                     page == "Ecualizador" -> Equalizer(a)
                     page == "Cola" -> QueueScreen(a, byId)
-                    page == "Reproductor" && playing != null -> PlayerScreen(a, playing)
+                    page == "Reproductor" -> {
+                        when {
+                            playing != null -> PlayerScreen(a, playing)
+                            service == null ->
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    CircularProgressIndicator()
+                                }
+                            else ->
+                                Column {
+                                    Text("No hay una canción activa.")
+                                    TextButton(onClick = back) { Text("Volver") }
+                                }
+                        }
+                    }
                     page == "Letras" && playing != null ->
                         key(playing.id) { LyricsScreen(a, playing) }
                     else -> LibraryScreen(a, page)

@@ -199,6 +199,38 @@ fun LibraryScreen(a: Actions, page: String) {
                     )
             }
         }
+    var playlistOrder by rememberSaveable(page) { mutableStateOf(PlaylistOrder.MANUAL) }
+    var rename by rememberSaveable(page) { mutableStateOf(false) }
+    var coverTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    val coverPicker =
+        rememberLauncherForActivityResult(OpenDocument()) { uri ->
+            val target = coverTarget
+            coverTarget = null
+            if (uri != null && target != null)
+                vm.task {
+                    val jpeg =
+                        try {
+                            a.app.readPlaylistCover(uri)
+                        } catch (_: java.io.IOException) {
+                            error("No se pudo leer la imagen. Prueba con otra carátula.")
+                        }
+                    vm.db.save(PlaylistCover(target, jpeg))
+                }
+        }
+    fun pickCover() {
+        coverTarget = list?.name
+        coverPicker.launch(arrayOf("image/jpeg", "image/png", "image/webp"))
+    }
+    val playlistSongs =
+        remember(visible, a.lists, category, type, detail) {
+            if (type == "Playlists" || category == "Playlists" && type == "Biblioteca") {
+                val map = visible.associateBy { it.id }
+                a.lists
+                    .filter { type == "Biblioteca" || it.name == detail }
+                    .associate { it.name to it.ids().mapNotNull(map::get) }
+            } else emptyMap()
+        }
+    val tracks = playlistSongs[detail].orEmpty()
     val grouped =
         remember(visible, category, a.lists) {
             when (category) {
@@ -225,6 +257,7 @@ fun LibraryScreen(a: Actions, page: String) {
             page,
             sort,
             homeSort,
+            playlistOrder,
             filter,
             matches,
             query,
@@ -278,10 +311,7 @@ fun LibraryScreen(a: Actions, page: String) {
                         ordered.filter { (it.id in ids) == (type == "Con letra") }
                     }
                 "Ocultas" -> a.songs.filter { a.personal(it).hidden }
-                "Playlists" ->
-                    visible
-                        .associateBy { it.id }
-                        .let { map -> list?.ids()?.mapNotNull(map::get).orEmpty() }
+                "Playlists" -> playlistOrder.sort?.sorted(tracks) ?: tracks
                 "Carpetas" -> ordered.filter { it.folder == detail }
                 "Álbumes" -> ordered.filter { it.album == detail }
                 "Artistas" -> ordered.filter { it.artist == detail }
@@ -312,6 +342,23 @@ fun LibraryScreen(a: Actions, page: String) {
     }
     BackHandler(selecting) { selection = null }
     Column(Modifier.fillMaxSize()) {
+        if (type == "Playlists" && !selecting) {
+            if (list != null)
+                PlaylistToolbar(
+                    a,
+                    list,
+                    rows,
+                    playlistOrder,
+                    { order ->
+                        playlistOrder = order
+                        scope.launch { scroll.scrollToItem(0) }
+                    },
+                    { rename = true },
+                    ::pickCover,
+                    { confirm = true },
+                )
+            else TextButton(onClick = a.back) { Text("Volver a la biblioteca") }
+        }
         if (selecting)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Label("✓ " + selected.size, color = accent)
@@ -353,6 +400,8 @@ fun LibraryScreen(a: Actions, page: String) {
                     Chips(groups, category) { category = it }
                     Spacer(Modifier.height(14.dp))
                 }
+            if (list != null && !selecting)
+                item { PlaylistHeader(a, list, tracks, rows, { rename = true }, ::pickCover) }
             if (page == "Mi Mix") item { Summary(a) }
             if (page == "Inicio" || page == "Mi Mix")
                 item {
@@ -432,7 +481,7 @@ fun LibraryScreen(a: Actions, page: String) {
             if (
                 !selecting &&
                     rows.isNotEmpty() &&
-                    type in listOf("Inicio", "Playlists", "Álbumes", "Artistas", "Carpetas")
+                    type in listOf("Inicio", "Álbumes", "Artistas", "Carpetas")
             )
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -447,14 +496,21 @@ fun LibraryScreen(a: Actions, page: String) {
             if (groupedPage) {
                 if (category == "Playlists")
                     item { TextButton({ create = true }) { Text("＋ Nueva playlist") } }
-                items(grouped.keys.toList()) { key ->
+                items(grouped.keys.toList(), key = { "group:$category:$it" }) { key ->
                     Row(
                         Modifier.fillMaxWidth()
                             .clickable { a.navigate("$category · $key") }
-                            .padding(vertical = 16.dp),
+                            .padding(vertical = if (category == "Playlists") 8.dp else 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Rounded.LibraryMusic, null, tint = accent)
+                        if (category == "Playlists")
+                            PlaylistArt(
+                                a,
+                                key,
+                                playlistSongs[key].orEmpty(),
+                                Modifier.size(54.dp).clip(RoundedCornerShape(12.dp)),
+                            )
+                        else Icon(Icons.Rounded.LibraryMusic, null, tint = accent)
                         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                             Label(key.ifBlank { "Sin identificar" })
                         }
@@ -499,16 +555,6 @@ fun LibraryScreen(a: Actions, page: String) {
                             Text("Verificar contenido exacto")
                         }
                     }
-                if (list != null)
-                    item {
-                        Chips(listOf("Exportar TXT", "Exportar M3U", "Eliminar lista")) { option ->
-                            if (option.startsWith("Eliminar")) confirm = true
-                            else
-                                a.write("${list.name}.${option.takeLast(3).lowercase()}") {
-                                    rows.export(option.endsWith("M3U"))
-                                }
-                        }
-                    }
                 if (page == "Biblioteca")
                     item {
                         Chips(
@@ -524,6 +570,8 @@ fun LibraryScreen(a: Actions, page: String) {
                     item {
                         Text(
                             if (page == "Buscar") "Busca en la música y en las letras locales"
+                            else if (list != null && list.ids().isEmpty())
+                                "Usa «Añadir a playlist» en el menú de una canción para empezar."
                             else "No hay canciones aquí. Revisa los filtros en Ajustes.",
                             Modifier.padding(vertical = 24.dp),
                             color = muted,
@@ -541,6 +589,7 @@ fun LibraryScreen(a: Actions, page: String) {
                             longClick = { toggle(s) },
                         ) {
                             if (selecting) Checkbox(s.id in ids, { toggle(s) })
+                            else if (list != null) PlaylistSongMenu(a, list, rows, i, playlistOrder)
                             else IconTap(Icons.Rounded.MoreVert, "Opciones", muted) { a.menu(s) }
                         }
                         if (page == "Duplicados")
@@ -549,24 +598,6 @@ fun LibraryScreen(a: Actions, page: String) {
                                 color = muted,
                                 fontSize = 12.sp,
                             )
-                        if (list != null && !selecting) {
-                            fun change(delta: Int) {
-                                val ids = list.ids().toMutableList()
-                                val old =
-                                    ids.withIndex()
-                                        .filter { it.value == s.id }[
-                                            rows.take(i).count { it.id == s.id }]
-                                        .index
-                                val id = ids.removeAt(old)
-                                if (delta != 0) ids.add((old + delta).coerceIn(0, ids.size), id)
-                                vm.task { vm.db.save(playlist(list.name, ids)) }
-                            }
-                            Row {
-                                IconTap(Icons.Rounded.ArrowUpward, "Subir") { change(-1) }
-                                IconTap(Icons.Rounded.ArrowDownward, "Bajar") { change(1) }
-                                TextButton({ change(0) }) { Text("Quitar de la lista") }
-                            }
-                        }
                     }
                 }
             }
@@ -584,6 +615,25 @@ fun LibraryScreen(a: Actions, page: String) {
             },
         ) {
             create = false
+        }
+    if (rename && list != null)
+        Prompt(
+            "Renombrar playlist",
+            list.name,
+            { next ->
+                if (next != list.name)
+                    vm.task {
+                        if (vm.db.renamePlaylist(list.name, next) == 0)
+                            vm.message("Ya existe una playlist con ese nombre.")
+                        else
+                            withContext(Dispatchers.Main) {
+                                val pos = vm.stack.indexOfLast { it == page }
+                                if (pos >= 0) vm.stack[pos] = "Playlists · $next"
+                            }
+                    }
+            },
+        ) {
+            rename = false
         }
     if (confirm && list != null)
         AlertDialog(

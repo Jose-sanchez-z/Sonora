@@ -79,6 +79,12 @@ class NotificationTest {
                     assertEquals(before.current, after.current)
                     assertTrue(after.position >= before.position)
                     assertTrue(after.playing)
+                    // The notification and mini player must also work before Room emits any rows.
+                    assertEquals(song.id, after.nowPlaying(emptyMap())?.id)
+                    it.onBackPressedDispatcher.onBackPressed()
+                    assertEquals(listOf("Inicio"), vm.stack.toList())
+                    assertEquals(song.id, service.state.value.nowPlaying(emptyMap())?.id)
+                    assertTrue(service.state.value.playing)
                     service.sessions.single().player.pause()
                 }
             }
