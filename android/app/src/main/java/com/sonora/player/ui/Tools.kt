@@ -37,7 +37,7 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 
 @Composable
-private fun Field(label: String, value: String, change: (String) -> Unit) {
+internal fun Field(label: String, value: String, change: (String) -> Unit) {
     OutlinedTextField(
         value,
         change,
@@ -164,6 +164,7 @@ fun Settings(a: Actions) {
         Heading("Reproducción")
         TextButton({ a.navigate("Ecualizador") }) { Text("Ecualizador, velocidad y transiciones") }
         Heading("Biblioteca")
+        Maintenance(a)
         var minimum by rememberSaveable { mutableStateOf(a.prefs["minimum"] ?: "30") }
         var include by rememberSaveable { mutableStateOf(a.prefs["include"].orEmpty()) }
         var exclude by rememberSaveable { mutableStateOf(a.prefs["exclude"].orEmpty()) }
@@ -190,6 +191,7 @@ fun Settings(a: Actions) {
             Text("Guardar copia JSON")
         }
         TextButton(a.read) { Text("Importar JSON, TXT, M3U o M3U8") }
+        BackupOptions(a)
         Text(
             "Los respaldos incluyen tu organización y letras. Conserva los audios originales por separado.",
             color = muted,
@@ -283,7 +285,51 @@ fun LyricsScreen(a: Actions, s: Song) {
     val selected = remember { mutableStateListOf<Int>() }
     LaunchedEffect(s.id) { raw = a.vm.db.lyrics(s.id)?.body.orEmpty() }
     val lines = if (sync) working else remember(raw) { parseLyrics(raw) }
+    var export by remember { mutableStateOf(false) }
+    var volume by remember { mutableStateOf(false) }
+    val undo = remember { mutableStateListOf<Pair<Int, Line>>() }
     val offset = a.personal(s).offset
+    fun changeTime(time: Long, advance: Boolean) {
+        if (mark !in working.indices) return
+        undo.add(mark to working[mark])
+        working =
+            working.toMutableList().also {
+                it[mark] = it[mark].copy(ms = time.coerceIn(0, s.duration.coerceAtLeast(0)))
+            }
+        if (advance) mark++
+    }
+    fun stamp() = changeTime(p.state.value.position - offset, true)
+    val latestStamp by rememberUpdatedState { stamp() }
+    DisposableEffect(sync, volume) {
+        if (sync && volume) a.vm.volumeMarker = { latestStamp() }
+        onDispose { a.vm.volumeMarker = null }
+    }
+    if (export) {
+        var short by remember { mutableStateOf(a.prefs["lrcPrecision"] == "2") }
+        AlertDialog(
+            onDismissRequest = { export = false },
+            title = { Text("Precisión de LRC") },
+            text = {
+                Chips(
+                    listOf("Milisegundos", "Centésimas"),
+                    if (short) "Centésimas" else "Milisegundos",
+                ) {
+                    short = it == "Centésimas"
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    a.app.set("lrcPrecision", if (short) "2" else "3")
+                    val body = lines.joinToString("\n") { it.lrc(short) }
+                    a.write(s.name.substringBeforeLast('.') + ".lrc") { body }
+                    export = false
+                }) {
+                    Text("Exportar")
+                }
+            },
+            dismissButton = { TextButton({ export = false }) { Text("Cancelar") } },
+        )
+    }
     val active = lines.indexOfLast { it.ms >= 0 && it.ms <= a.position - offset }
     val scroll = rememberLazyListState()
     LaunchedEffect(active, sync, mark, lines) {
@@ -309,6 +355,7 @@ fun LyricsScreen(a: Actions, s: Song) {
                 }
         }
         if (editing) {
+            Label("Sin marca · " + lines.count { it.ms < 0 }, true)
             OutlinedTextField(
                 raw,
                 { raw = it },
@@ -323,8 +370,11 @@ fun LyricsScreen(a: Actions, s: Song) {
                     }
                 itemsIndexed(lines) { i, l ->
                     Text(
-                        (if (sync && l.ms >= 0) l.ms.clock() + "  " else "") + l.text,
+                        (if (!sync) ""
+                        else if (l.ms < 0) "○  " else l.lrc().substringBefore("]") + "]  ") +
+                            l.text,
                         Modifier.fillMaxWidth()
+                            .alpha(if (l.ms < 0 && !card && (!sync || i != mark)) .72f else 1f)
                             .clickable {
                                 when {
                                     card ->
@@ -376,17 +426,40 @@ fun LyricsScreen(a: Actions, s: Song) {
                 }
             }
         } else {
-            if (sync && mark in lines.indices)
-                Button({
-                    val next = lines.toMutableList()
-                    next[mark] =
-                        next[mark].copy(ms = (p.state.value.position - offset).coerceAtLeast(0))
-                    working = next
-                    raw = next.joinToString("\n") { it.lrc() }
-                    mark++
-                }) {
-                    Text("Marcar línea ${mark+1}")
+            if (sync) {
+                val ms = working.getOrNull(mark)?.ms ?: -1L
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    TextButton({ p.seek(p.state.value.position - 3000) }) { Text("−3 s") }
+                    TextButton(
+                        {
+                            val (i, line) = undo.removeAt(undo.lastIndex)
+                            working = working.toMutableList().also { it[i] = line }
+                            mark = i
+                        },
+                        enabled = undo.isNotEmpty(),
+                    ) {
+                        Text("Deshacer marca")
+                    }
+                    for (delta in listOf(-100L, 100L)) TextButton(
+                        { changeTime(ms + delta, false) },
+                        enabled = ms >= 0,
+                    ) {
+                        Text(if (delta < 0) "−0,1 s" else "+0,1 s")
+                    }
+                    FilterChip(volume, { volume = !volume }, { Text("Marcar con volumen") })
                 }
+                Button(
+                    { stamp() },
+                    Modifier.fillMaxWidth().height(56.dp),
+                    enabled = mark in working.indices,
+                ) {
+                    Text(
+                        if (mark in working.indices)
+                            "Marcar línea " + (mark + 1) + " / " + working.size
+                        else "Final de la letra"
+                    )
+                }
+            }
             Chips(
                 if (editing || sync) listOf("Guardar", "Cancelar")
                 else listOf("Editar", "Sincronizar", "−100 ms", "+100 ms", "Compartir", "Exportar")
@@ -394,7 +467,9 @@ fun LyricsScreen(a: Actions, s: Song) {
                 when (it) {
                     "Editar" -> editing = true
                     "Guardar" -> {
-                        a.vm.task { a.app.saveLyrics(Lyrics(s.id, raw, true)) }
+                        val body = if (sync) working.joinToString("\n") { it.lrc() } else raw
+                        raw = body
+                        a.vm.task { a.app.saveLyrics(Lyrics(s.id, body, true)) }
                         editing = false
                         sync = false
                     }
@@ -406,11 +481,13 @@ fun LyricsScreen(a: Actions, s: Song) {
                     "Sincronizar" ->
                         if (lines.isNotEmpty()) {
                             working = lines
-                            mark = 0
+                            undo.clear()
+                            volume = false
+                            mark = lines.indexOfFirst { it.ms < 0 }.coerceAtLeast(0)
                             sync = true
                         }
                     "Compartir" -> card = true
-                    "Exportar" -> a.write(s.name.substringBeforeLast('.') + ".lrc") { raw }
+                    "Exportar" -> export = true
                     else -> {
                         val delta = if (it.startsWith("+")) 100 else -100
                         a.vm.update(s.id) { v -> v.copy(offset = v.offset + delta) }

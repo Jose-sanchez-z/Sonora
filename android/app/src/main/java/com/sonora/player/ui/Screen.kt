@@ -72,12 +72,15 @@ class Actions(
     val back: () -> Unit,
     val menu: (Song) -> Unit,
     val request: (Edit) -> Unit,
-    val delete: (Song) -> Unit,
+    val deleteMany: (List<Song>) -> Unit,
+    val batch: (Batch) -> Unit,
     val write: (String, suspend () -> String) -> Unit,
     val read: () -> Unit,
     val tree: () -> Unit,
     val snack: SnackbarHostState,
 ) {
+    fun delete(s: Song) = deleteMany(listOf(s))
+
     val position
         get() = liveState.value.position
 
@@ -173,12 +176,13 @@ fun SongRow(
     modifier: Modifier = Modifier,
     click: () -> Unit,
     more: () -> Unit,
+    longClick: () -> Unit = more,
     end: @Composable () -> Unit = { IconTap(Icons.Rounded.MoreVert, "Opciones", muted, more) },
 ) {
     Row(
         modifier
             .fillMaxWidth()
-            .combinedClickable(onClick = click, onLongClick = more)
+            .combinedClickable(onClick = click, onLongClick = longClick)
             .padding(vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -269,6 +273,14 @@ fun SonoraScreen(vm: MusicModel) {
                 vm.message("Permiso rechazado. No se modificó el archivo.")
             }
         }
+    val batchConsent =
+        rememberLauncherForActivityResult(StartIntentSenderForResult()) {
+            if (it.resultCode == Activity.RESULT_OK) vm.applyBatch()
+            else {
+                vm.batch = null
+                vm.message("Permiso rechazado. No se modificó el lote.")
+            }
+        }
     val deleteConsent =
         rememberLauncherForActivityResult(StartIntentSenderForResult()) {
             if (it.resultCode == Activity.RESULT_OK) vm.sync(true)
@@ -305,13 +317,32 @@ fun SonoraScreen(vm: MusicModel) {
                             IntentSenderRequest.Builder(
                                     MediaStore.createDeleteRequest(
                                         app.contentResolver,
-                                        listOf(s.location),
+                                        s.map { it.location }.distinct(),
                                     )
                                 )
                                 .build()
                         )
                     }
                     .onFailure { vm.message("No se pudo solicitar la eliminación") }
+            },
+            { request ->
+                vm.batch = request
+                val uris =
+                    request.edits
+                        .filter { it.rewrite || it.before.name != it.after.name }
+                        .map { it.before.location }
+                        .distinct()
+                if (uris.isEmpty()) vm.applyBatch()
+                else
+                    runCatching {
+                            val permission =
+                                MediaStore.createWriteRequest(app.contentResolver, uris)
+                            batchConsent.launch(IntentSenderRequest.Builder(permission).build())
+                        }
+                        .onFailure {
+                            vm.batch = null
+                            vm.message("No se pudo pedir permiso. Prueba con menos canciones.")
+                        }
             },
             { name, body ->
                 vm.export = body
@@ -450,6 +481,7 @@ fun SonoraScreen(vm: MusicModel) {
                                 Text("Acceder a mi música")
                             }
                         }
+                    page == "Organizar" -> OrganizerScreen(a)
                     page == "Ajustes" -> Settings(a)
                     page == "Editar archivo" ->
                         byId[editor]?.let { Editor(a, it) } ?: Text("Archivo no disponible")
@@ -474,7 +506,31 @@ fun SonoraScreen(vm: MusicModel) {
                 { addTo = s },
             )
         }
-        addTo?.let { s -> AddDialog(a, s) { addTo = null } }
+        addTo?.let { s -> AddDialog(a, listOf(s)) { addTo = null } }
+        val progress by vm.progress.collectAsStateWithLifecycle()
+        val report by vm.report.collectAsStateWithLifecycle()
+        progress?.let {
+            AlertDialog(
+                onDismissRequest = {},
+                title = { Text(it) },
+                text = { LinearProgressIndicator() },
+                confirmButton = {},
+            )
+        }
+        report?.let { result ->
+            AlertDialog(
+                onDismissRequest = { vm.report.value = null },
+                title = {
+                    Text("Aplicadas · " + result.count + "   Omitidas · " + result.errors.size)
+                },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        result.errors.forEach { Text(it) }
+                    }
+                },
+                confirmButton = { TextButton({ vm.report.value = null }) { Text("Cerrar") } },
+            )
+        }
         val plan by vm.preview.collectAsStateWithLifecycle()
         plan?.let { p ->
             AlertDialog(

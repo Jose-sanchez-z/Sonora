@@ -35,6 +35,22 @@ data class Personal(
     val listened: Long = 0,
     val last: Long = 0,
     val legacy: String = "",
+    @ColumnInfo(defaultValue = "0") val lastPosition: Long = 0,
+)
+
+@Entity(primaryKeys = ["batchId", "songId"])
+data class RenameHistory(
+    val batchId: String,
+    val songId: String,
+    val timestamp: Long,
+    val oldName: String,
+    val newName: String,
+    val oldTitle: String,
+    val newTitle: String,
+    val oldArtist: String,
+    val newArtist: String,
+    val oldAlbum: String,
+    val newAlbum: String,
 )
 
 @Entity data class Lyrics(@PrimaryKey val id: String, val body: String, val edited: Boolean)
@@ -60,6 +76,24 @@ data class SearchIndex(val id: String, val words: String)
 
 @Dao
 interface Library {
+    @Insert suspend fun record(row: RenameHistory)
+
+    @Delete suspend fun undo(row: RenameHistory)
+
+    @Query("SELECT * FROM RenameHistory ORDER BY timestamp DESC")
+    fun renames(): Flow<List<RenameHistory>>
+
+    @Query("DELETE FROM SearchIndex WHERE rowid IN (SELECT rowid FROM Song WHERE available=0)")
+    suspend fun purgeIndex()
+
+    @Query("DELETE FROM Song WHERE available=0") suspend fun purgeMissing(): Int
+
+    @Transaction
+    suspend fun cleanMissing(): Int {
+        purgeIndex()
+        return purgeMissing()
+    }
+
     @Query("SELECT * FROM Song WHERE available ORDER BY title COLLATE NOCASE")
     fun songs(): Flow<List<Song>>
 
@@ -152,6 +186,7 @@ interface Library {
     entities =
         [
             Song::class,
+            RenameHistory::class,
             Personal::class,
             Lyrics::class,
             Playlist::class,
@@ -160,7 +195,8 @@ interface Library {
             Listen::class,
             SearchIndex::class,
         ],
-    version = 1,
+    version = 2,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
 )
 abstract class Store : RoomDatabase() {
     abstract fun library(): Library

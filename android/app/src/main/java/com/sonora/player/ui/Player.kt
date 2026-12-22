@@ -94,6 +94,7 @@ fun Mini(a: Actions, s: Song) {
             ) {
                 a.player?.toggle()
             }
+            IconTap(Icons.Rounded.SkipNext, "Siguiente") { a.player?.skip(1) }
             IconTap(Icons.Rounded.QueueMusic, "Cola") { a.navigate("Cola") }
         }
         Progress(a, s)

@@ -99,14 +99,17 @@ class MusicWidget : GlanceAppWidget() {
                             Image(ImageProvider(bitmap), "Carátula", GlanceModifier.size(40.dp))
                         Column(GlanceModifier.defaultWeight().padding(horizontal = 6.dp)) {
                             Text(
-                                song?.title ?: "Sonora",
+                                (if (!large && song != null)
+                                    (if (state?.playing == true) "▶ " else "Ⅱ ")
+                                else "") + (song?.title ?: "Sonora"),
                                 style =
                                     TextStyle(color = ColorProvider(Color.White), fontSize = 14.sp),
                                 maxLines = 1,
                             )
                             if (large)
                                 Text(
-                                    song?.artist.orEmpty(),
+                                    (if (state?.playing == true) "Sonando · " else "En pausa · ") +
+                                        song?.artist.orEmpty(),
                                     style = TextStyle(color = ColorProvider(Color.LightGray)),
                                     maxLines = 1,
                                 )

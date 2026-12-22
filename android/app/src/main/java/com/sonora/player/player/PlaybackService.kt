@@ -47,6 +47,7 @@ class PlaybackService : MediaSessionService(), Player.Listener {
     private var lastPersist = 0L
     private var persist: Job? = null
     private var shuffling: Job? = null
+    private val positions = mutableMapOf<String, Long>()
     private var songs = emptyMap<String, Song>()
     private var queue = QueueLayout(emptyList())
     private val list
@@ -124,6 +125,9 @@ class PlaybackService : MediaSessionService(), Player.Listener {
                 .build()
         main.addListener(this)
         scope.launch {
+            app.db.people().first().forEach {
+                if (it.lastPosition > 0) positions[it.id] = it.lastPosition
+            }
             val saved = app.db.snapshot()?.let { runCatching { decode(it) }.getOrNull() }
             songs = app.db.songs().first().associateBy { it.id }
             if (saved != null && readable()) restore(saved)
@@ -189,22 +193,68 @@ class PlaybackService : MediaSessionService(), Player.Listener {
                 shuffle = shuffle,
             )
         state.value = next
-        if (write) {
+        if (write && next.current != null) {
+            savePosition(next.current?.song, next.position)
             lastPersist = elapsedRealtime()
             persist?.cancel()
             persist = app.scope.launch { app.db.save(Snapshot(json = next.encode())) }
         }
     }
 
-    fun start(rows: List<Song>, at: Int, source: String) {
+    private fun savePosition(id: String?, ms: Long) {
+        val song = songs[id] ?: return
+        if (song.duration <= 600000) return
+        val value = if (ms >= song.duration - 1000) 0L else ms.coerceAtLeast(0)
+        if (positions[song.id] == value) return
+        positions[song.id] = value
+        app.scope.launch { app.change(song.id) { it.copy(lastPosition = value) } }
+    }
+
+    private fun resumeAt(song: Song): Long =
+        if (song.duration > 600000) positions[song.id]?.takeIf { it in 1 until song.duration } ?: 0
+        else 0
+
+    fun resumeSession() {
+        scope.launch {
+            if (current == null) {
+                val saved = app.db.snapshot()?.let { runCatching { decode(it) }.getOrNull() }
+                if (current == null && saved != null) restore(saved)
+            }
+            if (current == null) app.messages.tryEmit("No hay una sesión disponible")
+            else if (!main.playWhenReady || main.playbackState == Player.STATE_ENDED) toggle()
+        }
+    }
+
+    fun start(rows: List<Song>, at: Int, source: String, random: Boolean = false) {
         if (at !in rows.indices) return
+        savePosition(current?.song, main.currentPosition)
         clearOverlap()
         songs = songs + rows.associateBy { it.id }
-        applyLayout(QueueLayout(rows.mapIndexed { i, s -> Entry(s.id, source, i) }))
-        state.value = SessionState()
-        main.setMediaItems(rows.mapIndexed { i, s -> s.item(list[i]) }, at, 0)
+        val indices = if (random) rows.indices.shuffled() else rows.indices.toList()
+        val start = if (random) 0 else at
+        applyLayout(QueueLayout(indices.map { i -> Entry(rows[i].id, source, i) }))
+        state.value = SessionState(shuffle = random)
+        main.setMediaItems(
+            indices.mapIndexed { i, sourceIndex -> rows[sourceIndex].item(list[i]) },
+            start,
+            resumeAt(rows[indices[start]]),
+        )
         main.prepare()
         main.play()
+        publish(true)
+    }
+
+    fun addMany(rows: List<Song>, first: Boolean) {
+        if (rows.isEmpty()) return
+        if (index < 0) return start(rows, 0, "Biblioteca")
+        val at = if (first) index + 1 else list.priorityEnd(index)
+        songs = songs + rows.associateBy { it.id }
+        val additions =
+            rows.mapIndexed { i, s -> Entry(s.id, "Añadidas manualmente", list.size + i, true) }
+        val entries = list.toMutableList().apply { addAll(at, additions) }
+        val sources = queue.sources.toMutableList().apply { addAll(at, additions.map { it.key }) }
+        main.addMediaItems(at, rows.mapIndexed { i, s -> s.item(additions[i]) })
+        applyLayout(QueueLayout(entries, sources))
         publish(true)
     }
 
@@ -484,12 +534,39 @@ class PlaybackService : MediaSessionService(), Player.Listener {
         }
     }
 
+    override fun onPositionDiscontinuity(
+        oldPosition: Player.PositionInfo,
+        newPosition: Player.PositionInfo,
+        reason: Int,
+    ) {
+        val old = state.value.current ?: return
+        if (
+            old.key == oldPosition.mediaItem?.mediaId && old.key != newPosition.mediaItem?.mediaId
+        ) {
+            savePosition(
+                old.song,
+                if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) 0
+                else oldPosition.positionMs,
+            )
+        }
+    }
+
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
         flush()
         heard = 0
         counted = false
         lastTick = 0
         val bridge = overlap
+        if (
+            bridge == null &&
+                main.currentPosition == 0L &&
+                (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                    reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK)
+        ) {
+            songs[current?.song]?.let { song ->
+                resumeAt(song).takeIf { it > 0 }?.let { main.seekTo(it) }
+            }
+        }
         if (
             bridge != null &&
                 bridge.currentMediaItem?.mediaId == mediaItem?.mediaId &&

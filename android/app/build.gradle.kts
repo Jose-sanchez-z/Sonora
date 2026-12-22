@@ -27,6 +27,8 @@ ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
 dependencies {
     implementation(project(":domain"))
+    implementation("androidx.work:work-runtime-ktx:2.7.1")
+    implementation("androidx.startup:startup-runtime:1.1.1")
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")

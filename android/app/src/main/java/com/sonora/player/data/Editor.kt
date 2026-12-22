@@ -5,6 +5,7 @@ import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore.Audio.Media as Audio
+import androidx.room.withTransaction
 import com.kyant.taglib.*
 import com.sonora.player.Sonora
 import com.sonora.player.domain.fileName
@@ -19,6 +20,8 @@ data class Edit(
     val after: Song,
     val cover: Uri? = null,
     val recover: Boolean = false,
+    val batchId: String? = null,
+    val undo: RenameHistory? = null,
 ) {
     val rewrite
         get() = recover || cover != null || before.copy(name = after.name) != after
@@ -244,7 +247,27 @@ suspend fun Sonora.commit(edit: Edit, busy: (String) -> Boolean): String =
                         size = result.size,
                     )
             if (!edit.recover && edit.cover == null) reuseCover(old, confirmed)
-            db.refresh(confirmed)
+            store.withTransaction {
+                db.refresh(confirmed)
+                edit.batchId?.let {
+                    db.record(
+                        RenameHistory(
+                            it,
+                            old.id,
+                            System.currentTimeMillis(),
+                            old.name,
+                            confirmed.name,
+                            old.title,
+                            confirmed.title,
+                            old.artist,
+                            confirmed.artist,
+                            old.album,
+                            confirmed.album,
+                        )
+                    )
+                }
+                edit.undo?.let { db.undo(it) }
+            }
             if (!path.isNullOrBlank())
                 MediaScannerConnection.scanFile(this@commit, arrayOf(path), null, null)
             when {

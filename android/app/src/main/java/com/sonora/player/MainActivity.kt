@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -60,6 +61,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun volumeKey(code: Int) =
+        code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val mark = vm.volumeMarker
+        if (mark != null && volumeKey(keyCode)) {
+            if (event.repeatCount == 0) mark()
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (vm.volumeMarker != null && volumeKey(keyCode)) return true
+        return super.onKeyUp(keyCode, event)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent)
@@ -107,6 +125,27 @@ class MusicModel(val app: Sonora) : AndroidViewModel(app) {
             .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
     val allowed = MutableStateFlow(app.readable())
     val scanning = MutableStateFlow(false)
+    var volumeMarker: (() -> Unit)? = null
+    var batch: Batch? = null
+    val progress = MutableStateFlow<String?>(null)
+    val report = MutableStateFlow<BatchResult?>(null)
+
+    fun applyBatch() {
+        val request = batch ?: return
+        batch = null
+        progress.value = "Preparando cambios…"
+        task {
+            try {
+                report.value =
+                    app.applyBatch(request) {
+                        progress.value = "Procesando $it de " + request.edits.size
+                    }
+            } finally {
+                progress.value = null
+            }
+        }
+    }
+
     val pending = MutableStateFlow<Edit?>(null)
     val preview = MutableStateFlow<Restore?>(null)
     var export: (suspend () -> String)? = null

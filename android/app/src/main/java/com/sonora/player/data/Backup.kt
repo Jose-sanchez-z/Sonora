@@ -9,6 +9,8 @@ import com.sonora.player.preferences
 import kotlinx.coroutines.flow.first
 import org.json.*
 
+private val localKeys = setOf("tree", "backupTree", "backupDays", "lastBackup")
+
 fun JSONArray.strings() = List(length()) { getString(it) }
 
 fun Playlist.ids() = JSONArray(entries).strings()
@@ -51,6 +53,7 @@ suspend fun Sonora.backup(state: SessionState): String {
                 .put("offset", p.offset)
                 .put("plays", p.plays)
                 .put("last", p.last)
+                .put("lastPosition", p.lastPosition)
                 .put("listened", p.listened)
                 .put("lyric", lyric?.body)
                 .put("edited", lyric?.edited)
@@ -68,7 +71,14 @@ suspend fun Sonora.backup(state: SessionState): String {
         .put("tracks", tracks)
         .put("lists", lists)
         .put("history", history)
-        .put("settings", JSONObject(settings.value - "tree"))
+        .put(
+            "settings",
+            JSONObject(
+                preferences.data.first().asMap().entries.associate {
+                    it.key.name to it.value.toString()
+                } - localKeys
+            ),
+        )
         .put("session", state.encode())
         .toString()
 }
@@ -134,6 +144,7 @@ fun preview(text: String, songs: List<Song>, name: String): Restore {
                 t.optLong("listened"),
                 t.optLong("last"),
                 t.optJSONObject("edits")?.toString() ?: t.optString("legacy"),
+                t.optLong("lastPosition").coerceAtLeast(0),
             )
         people +=
             person to
@@ -160,7 +171,7 @@ fun preview(text: String, songs: List<Song>, name: String): Restore {
             settings
                 .keys()
                 .asSequence()
-                .filter { it != "tree" }
+                .filter { it !in localKeys }
                 .associateWith { settings.getString(it) }
     val log = j.optJSONArray("history") ?: JSONArray()
     val history =

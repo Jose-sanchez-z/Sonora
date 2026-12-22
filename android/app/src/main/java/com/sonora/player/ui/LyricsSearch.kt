@@ -53,7 +53,7 @@ fun LyricsSearch(app: Sonora, song: Song, close: () -> Unit, saved: (String) -> 
             searching = true
             scope.launch {
                 try {
-                    results = Lrclib.search(title, artist)
+                    results = Lrclib.search(title, artist, song.duration)
                     if (results.isEmpty())
                         message = "Sin letras disponibles. Prueba con otro título o sin artista."
                 } catch (e: CancellationException) {
@@ -155,4 +155,79 @@ fun LyricsSearch(app: Sonora, song: Song, close: () -> Unit, saved: (String) -> 
             }
         }
     }
+}
+
+@Composable
+fun MissingLyrics(a: Actions, songs: List<Song>, close: () -> Unit) {
+    var running by remember { mutableStateOf(false) }
+    var done by remember { mutableIntStateOf(0) }
+    var error by remember { mutableStateOf("") }
+    val hits = remember { mutableStateMapOf<String, LyricsResult>() }
+    LaunchedEffect(running) {
+        if (!running) return@LaunchedEffect
+        for ((i, s) in songs.withIndex()) {
+            if (i < done) continue
+            if (i > 0) kotlinx.coroutines.delay(1500)
+            if (
+                s.duration > 0 && s.title.isNotBlank() && a.vm.db.lyrics(s.id)?.body.isNullOrBlank()
+            ) {
+                try {
+                    Lrclib.search(s.title, s.artist, s.duration)
+                        .firstOrNull { it.matchesDuration(s.duration) }
+                        ?.let { hits[s.id] = it }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    error = "No se pudo consultar LRCLIB."
+                    break
+                }
+            }
+            done = i + 1
+        }
+        running = false
+    }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Buscar faltantes") },
+        text = {
+            LazyColumn {
+                item {
+                    Text(
+                        "Se enviarán título y artista a LRCLIB, con una pausa entre consultas. Solo se muestran coincidencias de duración de ±2 s."
+                    )
+                    Text("Revisadas · $done / " + songs.size, color = accent)
+                    if (error.isNotEmpty()) Text(error)
+                    if (done == songs.size && hits.isEmpty()) Text("No quedan coincidencias.")
+                }
+                items(songs.filter { it.id in hits }, key = { it.id }) { song ->
+                    val hit = hits[song.id] ?: return@items
+                    HorizontalDivider()
+                    Label(song.title)
+                    Text(
+                        hit.artist + " · " + hit.title + " · " + hit.durationMs!!.clock(),
+                        color = muted,
+                    )
+                    TextButton({
+                        hits.remove(song.id)
+                        a.vm.task {
+                            if (a.vm.db.lyrics(song.id)?.body.isNullOrBlank())
+                                a.app.saveLyrics(Lyrics(song.id, hit.body, true))
+                        }
+                    }) {
+                        Text(if (hit.synced) "Guardar sincronizada" else "Guardar texto")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (done < songs.size)
+                TextButton({
+                    error = ""
+                    running = !running
+                }) {
+                    Text(if (running) "Pausar" else if (done == 0) "Buscar" else "Continuar")
+                }
+        },
+        dismissButton = { TextButton(close) { Text("Cerrar") } },
+    )
 }

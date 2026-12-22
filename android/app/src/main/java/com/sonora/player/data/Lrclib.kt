@@ -29,7 +29,12 @@ object Lrclib {
         return URL("https://lrclib.net/api/search?$query")
     }
 
-    suspend fun search(title: String, artist: String): List<LyricsResult> =
+    fun ranked(results: List<LyricsResult>, duration: Long): List<LyricsResult> =
+        results.sortedBy { row ->
+            row.durationMs?.let { kotlin.math.abs(it - duration) } ?: Long.MAX_VALUE
+        }
+
+    suspend fun search(title: String, artist: String, duration: Long): List<LyricsResult> =
         withContext(Dispatchers.IO) {
             val connection = url(title, artist).openConnection() as HttpURLConnection
             try {
@@ -43,7 +48,9 @@ object Lrclib {
                 )
                 if (connection.responseCode != HttpURLConnection.HTTP_OK)
                     throw IOException("LRCLIB HTTP " + connection.responseCode)
-                connection.inputStream.bufferedReader(Charsets.UTF_8).use { parse(it.readText()) }
+                connection.inputStream.bufferedReader(Charsets.UTF_8).use {
+                    ranked(parse(it.readText()), duration)
+                }
             } finally {
                 connection.disconnect()
             }
@@ -74,3 +81,6 @@ object Lrclib {
         }
     }
 }
+
+fun LyricsResult.matchesDuration(ms: Long) =
+    durationMs != null && kotlin.math.abs(durationMs - ms) <= 2000

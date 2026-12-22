@@ -1,6 +1,6 @@
 # Sonora 2.0
 
-Reproductor local para Android 11 o superior con el identificador `com.sonora.player`. El APK nativo usa Kotlin, Compose Material 3, Media3, Room, DataStore y Glance. La reproducción y la biblioteca funcionan sin conexión. Solo se consulta LRCLIB al enviar una búsqueda en **Letras → Buscar letra**. Se envían el título y el artista indicados. La letra elegida se guarda en el dispositivo. El proyecto Gradle está en [android](android). La versión web anterior sigue disponible para consultar y exportar datos.
+Reproductor local para Android 11 o superior con el identificador `com.sonora.player`. El APK nativo usa Kotlin, Compose Material 3, Media3, Room, DataStore y Glance. La reproducción y la biblioteca funcionan sin conexión. Se consulta LRCLIB al enviar una búsqueda en **Letras → Buscar letra** o iniciar **Sin letra → Buscar faltantes**. Se envían el título y el artista indicados. La letra elegida se guarda en el dispositivo. El proyecto Gradle está en [android](android). La versión web anterior sigue disponible para consultar y exportar datos.
 
 ## Antes de instalar
 
@@ -22,6 +22,12 @@ El instalador queda en `android/app/build/outputs/apk/debug/app-debug.apk`. GitH
 Para ejecutar las pruebas de Android en un emulador vacío, inicia el workflow manual de GitHub Actions o usa `./gradlew :app:connectedDebugAndroidTest`. Una prueba crea un MP3 sintético en Music/SonoraTest, cambia etiquetas y nombre, comprueba el resultado con MediaMetadataRetriever, valida la búsqueda de letras y retira ese archivo. La segunda reproduce una cola de 925 entradas con archivos repetidos, activa y desactiva Aleatorio, cambia el orden y quita una pista futura. Comprueba que la entrada activa y su posición se mantienen y que la reproducción sigue avanzando. Usa un emulador sin datos personales.
 
 ## Uso
+
+- Mantén pulsada una canción para seleccionar varias. Desliza la barra de acciones para acceder a la cola, las playlists, la edición, las carátulas y la eliminación. Android pide permiso una vez por lote de archivos. Los cambios de etiquetas personales se guardan en Room. Los archivos en uso se omiten y se detallan al terminar.
+- En **Ajustes → Organizar nombres y etiquetas**, revisa las propuestas antes de aplicarlas. Una propuesta dudosa empieza sin seleccionar. Si hay nombres en conflicto, cambia uno de ellos o rechaza la propuesta. **Historial de renombrados** permite deshacer los cambios registrados del organizador si el nombre y las etiquetas siguen coincidiendo.
+- En **Letras → Sincronizar**, pulsa una línea para seleccionarla y ajusta su tiempo en pasos de 0,1 s. El marcador circular identifica las líneas pendientes. Si activas el marcado con volumen, los botones físicos marcan líneas hasta que salgas de la sincronización o desactives esa opción.
+- En **Ajustes → Respaldo automático**, elige una carpeta y una frecuencia. Android programa el trabajo según la disponibilidad del dispositivo. Tras verificar una copia JSON, Sonora conserva las cinco más recientes con el patrón de nombres automático. Los permisos de carpeta y el historial local de renombrados no se transfieren en el JSON.
+- Los audios de más de diez minutos conservan su posición por canción. La migración automática de Room de 1 a 2 añade `Personal.lastPosition` en milisegundos y la tabla `RenameHistory`.
 
 - En Ajustes puedes cambiar el filtro inicial de 30 segundos, incluir y excluir carpetas y autorizar una carpeta de letras. Separa rutas con punto y coma. Los archivos LRC o TXT deben compartir el nombre base de la canción. Las letras editadas en Sonora tienen prioridad y se pueden exportar.
 - Abre el menú de una canción para editar el archivo, ocultarlo, asignarle etiquetas o enviarlo a una lista. Android pide autorización de escritura. El título interno y el nombre del archivo son independientes. Si la pista está en uso, conserva Sonora abierta y cambia de pista para completar la edición pendiente. La solicitud pendiente se pierde si Android termina el proceso.

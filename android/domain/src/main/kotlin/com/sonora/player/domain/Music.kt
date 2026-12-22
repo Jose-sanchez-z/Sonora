@@ -29,10 +29,14 @@ private val offset = Regex("""\[offset:([+-]?\d+)]""", RegexOption.IGNORE_CASE)
 
 fun parseLyrics(raw: String): List<Line> {
     val shift = offset.find(raw)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
-    val timed =
+    val lines =
         raw.lineSequence()
             .flatMap { line ->
                 val words = timestamp.replace(line, "").trim()
+                if (!timestamp.containsMatchIn(line)) {
+                    return@flatMap if (words.isEmpty() || offset.matches(words)) emptySequence()
+                    else sequenceOf(Line(-1, words))
+                }
                 timestamp.findAll(line).mapNotNull {
                     val (m, s, f) = it.destructured
                     val minutes = m.toIntOrNull() ?: return@mapNotNull null
@@ -43,15 +47,16 @@ fun parseLyrics(raw: String): List<Line> {
                     )
                 }
             }
-            .sortedBy(Line::ms)
             .toList()
-    return timed.ifEmpty { raw.lines().filter(String::isNotBlank).map { Line(-1, it) } }
+    return if (lines.any { it.ms < 0 }) lines else lines.sortedBy(Line::ms)
 }
 
 fun Long.clock(): String = "%d:%02d".format(java.util.Locale.ROOT, this / 60000, this / 1000 % 60)
 
-fun Line.lrc() =
-    if (ms < 0) text else "[${ms.clock()}.${(ms % 1000).toString().padStart(3,'0')}]$text"
+fun Line.lrc(hundredths: Boolean = false) =
+    if (ms < 0) text
+    else
+        "[${ms.clock().padStart(5,'0')}.${(ms % 1000).toString().padStart(3,'0').take(if (hundredths) 2 else 3)}]$text"
 
 fun fileName(original: String, proposed: String): String {
     val name = proposed.trim()
