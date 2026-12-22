@@ -16,12 +16,6 @@ import java.text.DateFormat
 import java.util.*
 import kotlinx.coroutines.*
 
-private fun Song.target(p: Proposal) =
-    copy(name = p.name, title = p.title, artist = p.artist, album = p.album)
-
-private val Song.directory
-    get() = "$volume/$folder"
-
 @Composable
 fun OrganizerScreen(a: Actions) {
     var tab by rememberSaveable { mutableStateOf("Propuestas") }
@@ -38,44 +32,38 @@ private fun Suggestions(a: Actions) {
     var draft by rememberSaveable(noise) { mutableStateOf(noise) }
     var settings by rememberSaveable { mutableStateOf(false) }
     val progress by a.vm.progress.collectAsStateWithLifecycle()
-    val songs = if (progress == null) a.songs else emptyList()
+    val songs = a.songs
+    // Retain the previous cards during a write so a one-at-a-time review keeps its scroll position.
     val proposals by
-        produceState<Map<Song, Proposal>>(emptyMap(), songs, template, noise) {
-            value = emptyMap()
-            value =
-                withContext(Dispatchers.Default) {
-                    val cleaner = Organizer(template, noise)
-                    songs.associateWith { cleaner.propose(it.name, it.title, it.artist, it.album) }
-                }
+        key(template, noise) {
+            produceState<Map<Song, Proposal>>(emptyMap(), songs, progress != null) {
+                if (progress != null) return@produceState
+                value =
+                    withContext(Dispatchers.Default) {
+                        val cleaner = Organizer(template, noise)
+                        songs.associateWith {
+                            cleaner.propose(it.name, it.title, it.artist, it.album)
+                        }
+                    }
+            }
         }
     val overrides = remember(template, noise) { mutableStateMapOf<Song, Proposal>() }
-    val decisions = remember(template, noise) { mutableStateMapOf<Song, Boolean>() }
+    val approved = remember(template, noise) { mutableStateMapOf<Song, Proposal>() }
+    LaunchedEffect(progress != null) { if (progress != null) approved.clear() }
     var editing by remember { mutableStateOf<Song?>(null) }
     val plan =
         remember(proposals, overrides.toMap()) {
             proposals + overrides.filterKeys { it in proposals }
         }
     val proposed = remember(plan) { plan.filter { (s, p) -> s != s.target(p) } }
-    fun valid(s: Song, p: Proposal) =
-        p.title.isNotBlank() && runCatching { fileName(s.name, p.name) }.isSuccess
-    fun requested(s: Song, p: Proposal) = (decisions[s] ?: !p.ambiguous) && valid(s, p)
-    // Reserve existing files and only the destinations actually requested by this batch.
-    val names =
-        remember(plan, decisions.toMap()) {
-            NameReservations(
-                plan.map { (s, p) ->
-                    NameTarget(s.id, s.directory, s.name, if (requested(s, p)) p.name else s.name)
-                }
-            )
-        }
-    fun conflict(s: Song, p: Proposal) = names.taken(s.id, s.directory, p.name)
-    val chosen =
-        remember(proposed, names) {
-            proposed.filter { (s, p) -> requested(s, p) && !conflict(s, p) }
-        }
+    val review = remember(plan, approved.toMap()) { RenameReview(plan, approved.toMap()) }
+    val chosen = review.chosen
     val shown = remember(proposed) { proposed.keys.toList() }
-    TextButton({ settings = !settings }) {
-        Text("Plantilla y limpieza  " + if (settings) "▲" else "▼")
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        TextButton({ settings = !settings }) {
+            Text("Plantilla y limpieza  " + if (settings) "▲" else "▼")
+        }
+        if (approved.isNotEmpty()) TextButton({ approved.clear() }) { Text("Desmarcar todo") }
     }
     if (settings) {
         AlertDialog(
@@ -112,7 +100,7 @@ private fun Suggestions(a: Actions) {
             a.batch(Batch(chosen.map { (s, p) -> Edit(s, s.target(p), batchId = batch) }))
         },
         Modifier.fillMaxWidth(),
-        enabled = chosen.isNotEmpty() && plan.keys.toList() == songs,
+        enabled = progress == null && chosen.isNotEmpty() && plan.keys.toList() == songs,
     ) {
         Text("Aplicar seleccionadas (" + chosen.size + ")")
     }
@@ -126,14 +114,14 @@ private fun Suggestions(a: Actions) {
                     proposals.isEmpty() && songs.isNotEmpty() -> "Analizando…"
                     shown.isEmpty() -> "No hay cambios pendientes."
                     else ->
-                        "Las propuestas dudosas requieren revisión. Nueva plantilla o limpieza reinicia la selección."
+                        "Solo se aplicarán las propuestas que aceptes. Toca «Aceptada» para desmarcar una canción."
                 },
                 color = muted,
             )
         }
         items(shown, key = { it.id }) { s ->
             val p = plan.getValue(s)
-            val occupied = conflict(s, p)
+            val occupied = review.conflict(s, p)
             Column(
                 Modifier.fillMaxWidth()
                     .background(if (occupied) Color(0xff572534) else panel, round)
@@ -151,7 +139,7 @@ private fun Suggestions(a: Actions) {
                             "Nombre en uso. Pulsa Aceptar para revisar un nombre libre.",
                             color = Color(0xffffb0b0),
                         )
-                    !valid(s, p) ->
+                    !validProposal(s, p) ->
                         Text("Revisa el título, la extensión o los caracteres del nombre.")
                     p.ambiguous -> Text("Dudosa · revisa el orden", color = Color(0xffffcf79))
                 }
@@ -159,7 +147,13 @@ private fun Suggestions(a: Actions) {
                     val on = s in chosen
                     FilterChip(
                         on,
-                        { if (occupied || !valid(s, p)) editing = s else decisions[s] = !on },
+                        {
+                            when {
+                                on -> approved.remove(s)
+                                occupied || !validProposal(s, p) -> editing = s
+                                else -> approved[s] = p
+                            }
+                        },
                         { Text(if (on) "✓ Aceptada" else "Aceptar") },
                         colors =
                             FilterChipDefaults.filterChipColors(
@@ -169,7 +163,7 @@ private fun Suggestions(a: Actions) {
                                 selectedLabelColor = ink,
                             ),
                     )
-                    TextButton({ decisions[s] = false }) { Text("Rechazar") }
+                    TextButton({ approved.remove(s) }) { Text("Rechazar") }
                     TextButton({ editing = s }) { Text("Editar") }
                 }
             }
@@ -177,20 +171,19 @@ private fun Suggestions(a: Actions) {
     }
     editing?.let { s ->
         val initial = plan[s] ?: return@let
-        val occupied = conflict(s, initial)
+        val occupied = review.conflict(s, initial)
         var p by
             remember(s) {
                 mutableStateOf(
-                    if (occupied)
-                        initial.copy(name = names.alternative(s.id, s.directory, initial.name))
-                    else initial
+                    if (occupied) initial.copy(name = review.alternative(s, initial)) else initial
                 )
             }
         val error =
             when {
                 p.title.isBlank() -> "Escribe el título de la canción."
-                !valid(s, p) -> "Revisa la extensión, los caracteres y la longitud del nombre."
-                conflict(s, p) ->
+                !validProposal(s, p) ->
+                    "Revisa la extensión, los caracteres y la longitud del nombre."
+                review.conflict(s, p) ->
                     "Ya existe un archivo o una propuesta con ese nombre en la carpeta."
                 else -> null
             }
@@ -213,8 +206,9 @@ private fun Suggestions(a: Actions) {
             confirmButton = {
                 TextButton(
                     {
-                        overrides[s] = p.copy(name = p.name.trim(), ambiguous = false)
-                        decisions[s] = true
+                        val edited = p.copy(name = p.name.trim(), ambiguous = false)
+                        overrides[s] = edited
+                        approved[s] = edited
                         editing = null
                     },
                     enabled = error == null,

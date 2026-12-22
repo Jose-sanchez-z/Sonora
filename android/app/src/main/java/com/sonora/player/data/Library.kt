@@ -71,6 +71,9 @@ data class RenameHistory(
 )
 class PlaylistCover(@PrimaryKey val name: String, val jpeg: ByteArray)
 
+// Smart playlists have no Playlist row and may share a title with a saved playlist.
+@Entity class SmartCover(@PrimaryKey val id: String, val jpeg: ByteArray)
+
 @Entity
 data class CursorMark(@PrimaryKey val volume: String, val version: String, val generation: Long)
 
@@ -165,6 +168,14 @@ interface Library {
 
     @Upsert suspend fun save(cover: PlaylistCover)
 
+    @Query("SELECT * FROM SmartCover WHERE id=:id") fun smartCover(id: String): Flow<SmartCover?>
+
+    @Query("SELECT * FROM SmartCover") suspend fun smartCovers(): List<SmartCover>
+
+    @Upsert suspend fun save(cover: SmartCover)
+
+    @Query("DELETE FROM SmartCover WHERE id=:id") suspend fun clearSmartCover(id: String)
+
     @Query("DELETE FROM PlaylistCover WHERE name=:name") suspend fun clearCover(name: String)
 
     @Query("UPDATE Playlist SET entries=:replacement WHERE name=:name AND entries=:previous")
@@ -220,13 +231,19 @@ interface Library {
             Lyrics::class,
             Playlist::class,
             PlaylistCover::class,
+            SmartCover::class,
             CursorMark::class,
             Snapshot::class,
             Listen::class,
             SearchIndex::class,
         ],
-    version = 3,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
+    version = 4,
+    autoMigrations =
+        [
+            AutoMigration(from = 1, to = 2),
+            AutoMigration(from = 2, to = 3),
+            AutoMigration(from = 3, to = 4),
+        ],
 )
 abstract class Store : RoomDatabase() {
     abstract fun library(): Library

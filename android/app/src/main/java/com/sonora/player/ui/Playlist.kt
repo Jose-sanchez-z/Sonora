@@ -24,13 +24,22 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
 @Composable
-internal fun PlaylistArt(a: Actions, name: String, songs: List<Song>, modifier: Modifier) =
-    key(name) {
+internal fun PlaylistArt(
+    a: Actions,
+    name: String,
+    songs: List<Song>,
+    modifier: Modifier,
+    smart: SmartPlaylist? = null,
+) =
+    key(name, smart) {
         val image by
             produceState<Any?>(null, songs) {
-                a.vm.db.playlistCover(name).collectLatest { custom ->
+                val artwork =
+                    if (smart == null) a.vm.db.playlistCover(name).map { it?.jpeg }
+                    else a.vm.db.smartCover(smart.name).map { it?.jpeg }
+                artwork.collectLatest { custom ->
                     value =
-                        custom?.jpeg
+                        custom
                             ?: withContext(Dispatchers.IO) {
                                 songs.firstNotNullOfOrNull { a.app.art(it) }
                             }
@@ -50,13 +59,15 @@ internal fun PlaylistArt(a: Actions, name: String, songs: List<Song>, modifier: 
 @Composable
 internal fun PlaylistToolbar(
     a: Actions,
-    list: Playlist,
+    title: String,
+    smart: SmartPlaylist?,
     rows: List<Song>,
     order: PlaylistOrder,
     sort: (PlaylistOrder) -> Unit,
     rename: () -> Unit,
     pick: () -> Unit,
     delete: () -> Unit,
+    select: () -> Unit,
 ) {
     var sorting by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
@@ -66,6 +77,8 @@ internal fun PlaylistToolbar(
         }
         Spacer(Modifier.weight(1f))
         Row(Modifier.background(Color.White.copy(alpha = .07f), CircleShape)) {
+            if (rows.isNotEmpty())
+                IconTap(Icons.Rounded.CheckCircle, "Seleccionar canciones", accent, select)
             Box {
                 val color = if (order == PlaylistOrder.MANUAL) Color.White else accent
                 IconButton(
@@ -121,16 +134,21 @@ internal fun PlaylistToolbar(
                             },
                         )
                     }
-                    Option("Renombrar playlist", rename)
+                    if (smart == null) Option("Renombrar playlist", rename)
                     Option("Elegir carátula", pick)
                     Option("Usar carátula automática") {
-                        a.vm.task { a.vm.db.clearCover(list.name) }
+                        a.vm.task {
+                            if (smart == null) a.vm.db.clearCover(title)
+                            else a.vm.db.clearSmartCover(smart.name)
+                        }
                     }
                     HorizontalDivider()
-                    Option("Exportar TXT") { a.write(list.name + ".txt") { rows.export(false) } }
-                    Option("Exportar M3U") { a.write(list.name + ".m3u") { rows.export(true) } }
-                    HorizontalDivider()
-                    Option("Eliminar playlist", delete)
+                    Option("Exportar TXT") { a.write(title + ".txt") { rows.export(false) } }
+                    Option("Exportar M3U") { a.write(title + ".m3u") { rows.export(true) } }
+                    if (smart == null) {
+                        HorizontalDivider()
+                        Option("Eliminar playlist", delete)
+                    }
                 }
             }
         }
@@ -140,7 +158,8 @@ internal fun PlaylistToolbar(
 @Composable
 internal fun PlaylistHeader(
     a: Actions,
-    list: Playlist,
+    title: String,
+    smart: SmartPlaylist?,
     tracks: List<Song>,
     rows: List<Song>,
     rename: () -> Unit,
@@ -156,7 +175,7 @@ internal fun PlaylistHeader(
                     .clip(RoundedCornerShape(20.dp))
                     .clickable(onClickLabel = "Elegir carátula", onClick = pick)
             ) {
-                PlaylistArt(a, list.name, tracks, Modifier.fillMaxSize())
+                PlaylistArt(a, title, tracks, Modifier.fillMaxSize(), smart)
                 Icon(
                     Icons.Rounded.Edit,
                     "Cambiar carátula",
@@ -172,27 +191,33 @@ internal fun PlaylistHeader(
         Row(
             Modifier.padding(top = 8.dp)
                 .clip(round)
-                .clickable(onClickLabel = "Renombrar playlist", onClick = rename)
+                .then(
+                    if (smart == null)
+                        Modifier.clickable(onClickLabel = "Renombrar playlist", onClick = rename)
+                    else Modifier
+                )
                 .heightIn(min = 46.dp)
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                list.name,
+                title,
                 Modifier.weight(1f, fill = false),
                 fontSize = 23.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
             )
-            Spacer(Modifier.width(6.dp))
-            Icon(Icons.Rounded.Edit, "Renombrar playlist", Modifier.size(19.dp), tint = muted)
+            if (smart == null) {
+                Spacer(Modifier.width(6.dp))
+                Icon(Icons.Rounded.Edit, "Renombrar playlist", Modifier.size(19.dp), tint = muted)
+            }
         }
         Label(if (rows.size == 1) "1 canción" else "${rows.size} canciones", true)
         Spacer(Modifier.height(18.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             for (random in listOf(false, true)) {
                 Button(
-                    { a.player?.start(rows, 0, "Playlists · " + list.name, random) },
+                    { a.player?.start(rows, 0, smart?.title ?: "Playlists · $title", random) },
                     Modifier.weight(1f).heightIn(min = 52.dp),
                     enabled = rows.isNotEmpty() && a.player != null,
                     colors =

@@ -21,6 +21,12 @@ data class SessionState(
     val current
         get() = entries.getOrNull(index)
 
+    // Shuffle changes the playback order, but each entry retains its original row.
+    fun matchesHome(rows: List<Song>): Boolean =
+        current != null &&
+            entries.size == rows.size &&
+            entries.all { it.source == "Inicio" && rows.getOrNull(it.order)?.id == it.song }
+
     fun nowPlaying(library: Map<String, Song>): Song? {
         val id = current?.song ?: return activeSong
         return library[id] ?: activeSong?.takeIf { it.id == id }

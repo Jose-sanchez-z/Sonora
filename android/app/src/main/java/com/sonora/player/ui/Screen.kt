@@ -236,7 +236,7 @@ fun SonoraScreen(vm: MusicModel) {
     val playing = state.nowPlaying(byId)
     val stack = vm.stack
     val page = stack.last()
-    val playlistPage = page.startsWith("Playlists · ")
+    val playlistPage = page.startsWith("Playlists · ") || SmartPlaylist.forPage(page) != null
     val back = {
         if (stack.size > 1) stack.removeAt(stack.lastIndex)
         Unit

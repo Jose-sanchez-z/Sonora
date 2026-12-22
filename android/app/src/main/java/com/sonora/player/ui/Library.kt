@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sonora.player.*
@@ -108,51 +109,110 @@ fun AddDialog(a: Actions, songs: List<Song>, close: () -> Unit) {
 }
 
 @Composable
-private fun SongsHeader(sort: HomeSort, choose: (HomeSort) -> Unit) {
+private fun SongsHeader(
+    a: Actions,
+    rows: List<Song>,
+    sort: HomeSort,
+    selecting: Boolean,
+    homeQueue: Boolean,
+) {
+    val canPlay = rows.isNotEmpty() && a.player != null
+    val pause = homeQueue && a.state.playing
     var expanded by remember { mutableStateOf(false) }
     fun select(value: HomeSort) {
         expanded = false
-        choose(value)
+        a.app.set(HomeSort.KEY, value.encode())
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Heading("Canciones")
-        Spacer(Modifier.weight(1f))
-        Box {
-            TextButton({ expanded = true }) {
-                Icon(
-                    if (sort.descending) Icons.Rounded.ArrowDownward else Icons.Rounded.ArrowUpward,
-                    if (sort.descending) "Orden descendente" else "Orden ascendente",
-                    Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(5.dp))
-                Text(if (sort.field == SongField.ADDED) "Fecha" else sort.field.label)
-            }
-            DropdownMenu(expanded, { expanded = false }, containerColor = panel) {
-                SongField.entries.forEach { field ->
-                    DropdownMenuItem(
-                        text = { Text(field.label) },
-                        onClick = { select(if (field == sort.field) sort else HomeSort(field)) },
-                        leadingIcon = { RadioButton(field == sort.field, onClick = null) },
-                    )
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compact = maxWidth < 300.dp * LocalDensity.current.fontScale
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Canciones",
+                Modifier.weight(1f),
+                fontSize = if (compact) 18.sp else 21.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!selecting) {
+                IconButton(
+                    onClick = {
+                        if (homeQueue) a.player?.toggle() else a.player?.start(rows, 0, "Inicio")
+                    },
+                    enabled = canPlay,
+                ) {
+                    Box(
+                        Modifier.size(36.dp)
+                            .background(if (canPlay) accent else panel, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            if (pause) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            if (pause) "Pausar"
+                            else if (homeQueue) "Reanudar" else "Reproducir todo",
+                            tint = if (canPlay) ink else muted,
+                        )
+                    }
                 }
-                HorizontalDivider()
-                val date = sort.field == SongField.ADDED
-                listOf(false, true).forEach { down ->
-                    val direction = if (down) "Descendente ↓" else "Ascendente ↑"
-                    val detail =
-                        if (date) {
-                            if (down) "Recientes primero" else "Antiguas primero"
-                        } else if (down) "Z–A" else "A–Z"
-                    DropdownMenuItem(
-                        text = {
-                            Column {
-                                Text(direction)
-                                Label(detail, true)
-                            }
-                        },
-                        onClick = { select(sort.copy(descending = down)) },
-                        leadingIcon = { RadioButton(down == sort.descending, onClick = null) },
+                IconButton(
+                    onClick = { a.player?.start(rows, 0, "Inicio", random = true) },
+                    enabled = canPlay,
+                    colors = IconButtonDefaults.iconButtonColors(contentColor = accent),
+                ) {
+                    Icon(Icons.Rounded.Shuffle, "Reproducir todo en aleatorio")
+                }
+            }
+            Box {
+                TextButton(
+                    { expanded = true },
+                    contentPadding = PaddingValues(horizontal = 4.dp),
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp),
+                ) {
+                    Icon(
+                        if (sort.descending) Icons.Rounded.ArrowDownward
+                        else Icons.Rounded.ArrowUpward,
+                        "Ordenar por " +
+                            sort.field.label +
+                            if (sort.descending) " descendente" else " ascendente",
+                        Modifier.size(18.dp),
                     )
+                    if (!compact) {
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (sort.field == SongField.ADDED) "Fecha" else sort.field.label)
+                    }
+                }
+                DropdownMenu(expanded, { expanded = false }, containerColor = panel) {
+                    SongField.entries.forEach { field ->
+                        DropdownMenuItem(
+                            text = { Text(field.label) },
+                            onClick = {
+                                select(if (field == sort.field) sort else HomeSort(field))
+                            },
+                            leadingIcon = { RadioButton(field == sort.field, onClick = null) },
+                        )
+                    }
+                    HorizontalDivider()
+                    val date = sort.field == SongField.ADDED
+                    listOf(false, true).forEach { down ->
+                        val direction = if (down) "Descendente ↓" else "Ascendente ↑"
+                        val detail =
+                            if (date) {
+                                if (down) "Recientes primero" else "Antiguas primero"
+                            } else if (down) "Z–A" else "A–Z"
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(direction)
+                                    Label(detail, true)
+                                }
+                            },
+                            onClick = { select(sort.copy(descending = down)) },
+                            leadingIcon = { RadioButton(down == sort.descending, onClick = null) },
+                        )
+                    }
                 }
             }
         }
@@ -167,18 +227,7 @@ fun LibraryScreen(a: Actions, page: String) {
     val lyricIds by remember { vm.db.withLyrics() }.collectAsStateWithLifecycle(emptyList())
     val scope = rememberCoroutineScope()
     val groups = listOf("Canciones", "Playlists", "Carpetas", "Álbumes", "Artistas", "Etiquetas")
-    val smart =
-        listOf(
-            "Favoritas",
-            "Más escuchadas",
-            "Recientes",
-            "Nunca reproducidas",
-            "Añadidas recientemente",
-            "Olvidadas",
-            "Con letra",
-            "Sin letra",
-            "Ocultas",
-        )
+    val smart = SmartPlaylist.forPage(page)
     var category by vm.category
     val homeSort = remember(a.prefs[HomeSort.KEY]) { HomeSort.decode(a.prefs[HomeSort.KEY]) }
     var sort by rememberSaveable { mutableStateOf("Título") }
@@ -187,6 +236,7 @@ fun LibraryScreen(a: Actions, page: String) {
     val type = page.substringBefore(" · ")
     val detail = page.substringAfter(" · ", "")
     val list = a.lists.find { type == "Playlists" && it.name == detail }
+    val playlistTitle = smart?.title ?: list?.name
     val visible =
         remember(a.songs, a.people, a.prefs) {
             a.songs.filter {
@@ -202,10 +252,13 @@ fun LibraryScreen(a: Actions, page: String) {
     var playlistOrder by rememberSaveable(page) { mutableStateOf(PlaylistOrder.MANUAL) }
     var rename by rememberSaveable(page) { mutableStateOf(false) }
     var coverTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    var smartTarget by rememberSaveable { mutableStateOf<SmartPlaylist?>(null) }
     val coverPicker =
         rememberLauncherForActivityResult(OpenDocument()) { uri ->
             val target = coverTarget
+            val group = smartTarget
             coverTarget = null
+            smartTarget = null
             if (uri != null && target != null)
                 vm.task {
                     val jpeg =
@@ -214,11 +267,13 @@ fun LibraryScreen(a: Actions, page: String) {
                         } catch (_: java.io.IOException) {
                             error("No se pudo leer la imagen. Prueba con otra carátula.")
                         }
-                    vm.db.save(PlaylistCover(target, jpeg))
+                    if (group == null) vm.db.save(PlaylistCover(target, jpeg))
+                    else vm.db.save(SmartCover(group.name, jpeg))
                 }
         }
     fun pickCover() {
-        coverTarget = list?.name
+        coverTarget = playlistTitle
+        smartTarget = smart
         coverPicker.launch(arrayOf("image/jpeg", "image/png", "image/webp"))
     }
     val playlistSongs =
@@ -230,7 +285,10 @@ fun LibraryScreen(a: Actions, page: String) {
                     .associate { it.name to it.ids().mapNotNull(map::get) }
             } else emptyMap()
         }
-    val tracks = playlistSongs[detail].orEmpty()
+    val tracks =
+        remember(smart, visible, a.songs, a.people, lyricIds, playlistSongs, detail) {
+            smart?.tracks(visible, a.songs, a.people, lyricIds) ?: playlistSongs[detail].orEmpty()
+        }
     val grouped =
         remember(visible, category, a.lists) {
             when (category) {
@@ -258,6 +316,7 @@ fun LibraryScreen(a: Actions, page: String) {
             sort,
             homeSort,
             playlistOrder,
+            tracks,
             filter,
             matches,
             query,
@@ -265,6 +324,7 @@ fun LibraryScreen(a: Actions, page: String) {
             lyricIds,
             exact,
         ) {
+            if (playlistTitle != null) return@remember playlistOrder.sort?.sorted(tracks) ?: tracks
             val ordered =
                 when (sort) {
                     "Duración" -> visible.sortedByDescending { it.duration }
@@ -289,29 +349,8 @@ fun LibraryScreen(a: Actions, page: String) {
                                 }
                         }
                     }
-                "Favoritas" -> ordered.filter { a.personal(it).favorite }
-                "Más escuchadas",
-                "Mi Mix" ->
-                    visible
-                        .filter { a.personal(it).plays > 0 }
-                        .sortedByDescending { a.personal(it).plays }
-                "Recientes" ->
-                    visible
-                        .filter { a.personal(it).last > 0 }
-                        .sortedByDescending { a.personal(it).last }
-                "Nunca reproducidas" -> ordered.filter { a.personal(it).plays == 0 }
-                "Añadidas recientemente" -> visible.sortedByDescending { it.added }.take(100)
-                "Olvidadas" ->
-                    ordered.filter {
-                        a.personal(it).last in 1 until System.currentTimeMillis() - 2592000000L
-                    }
-                "Con letra",
-                "Sin letra" ->
-                    lyricIds.toSet().let { ids ->
-                        ordered.filter { (it.id in ids) == (type == "Con letra") }
-                    }
-                "Ocultas" -> a.songs.filter { a.personal(it).hidden }
-                "Playlists" -> playlistOrder.sort?.sorted(tracks) ?: tracks
+                "Mi Mix" -> SmartPlaylist.MOST_PLAYED.tracks(visible, a.songs, a.people, lyricIds)
+                "Playlists" -> emptyList()
                 "Carpetas" -> ordered.filter { it.folder == detail }
                 "Álbumes" -> ordered.filter { it.album == detail }
                 "Artistas" -> ordered.filter { it.artist == detail }
@@ -328,6 +367,9 @@ fun LibraryScreen(a: Actions, page: String) {
                 else -> ordered
             }
         }
+    val homeQueue =
+        page == "Inicio" &&
+            remember(a.state.entries, a.state.current, rows) { a.state.matchesHome(rows) }
     var missing by remember(page) { mutableStateOf<List<Song>?>(null) }
     missing?.let { MissingLyrics(a, it) { missing = null } }
     val groupedPage = page == "Biblioteca" && category != "Canciones"
@@ -342,11 +384,12 @@ fun LibraryScreen(a: Actions, page: String) {
     }
     BackHandler(selecting) { selection = null }
     Column(Modifier.fillMaxSize()) {
-        if (type == "Playlists" && !selecting) {
-            if (list != null)
+        if ((type == "Playlists" || smart != null) && !selecting) {
+            if (playlistTitle != null)
                 PlaylistToolbar(
                     a,
-                    list,
+                    playlistTitle,
+                    smart,
                     rows,
                     playlistOrder,
                     { order ->
@@ -356,6 +399,7 @@ fun LibraryScreen(a: Actions, page: String) {
                     { rename = true },
                     ::pickCover,
                     { confirm = true },
+                    { selection = emptyList() },
                 )
             else TextButton(onClick = a.back) { Text("Volver a la biblioteca") }
         }
@@ -400,8 +444,18 @@ fun LibraryScreen(a: Actions, page: String) {
                     Chips(groups, category) { category = it }
                     Spacer(Modifier.height(14.dp))
                 }
-            if (list != null && !selecting)
-                item { PlaylistHeader(a, list, tracks, rows, { rename = true }, ::pickCover) }
+            if (playlistTitle != null && !selecting)
+                item {
+                    PlaylistHeader(
+                        a,
+                        playlistTitle,
+                        smart,
+                        tracks,
+                        rows,
+                        { rename = true },
+                        ::pickCover,
+                    )
+                }
             if (page == "Mi Mix") item { Summary(a) }
             if (page == "Inicio" || page == "Mi Mix")
                 item {
@@ -423,11 +477,7 @@ fun LibraryScreen(a: Actions, page: String) {
                                             onClick = {
                                                 if (selecting) toggle(s)
                                                 else
-                                                    a.player?.start(
-                                                        rows,
-                                                        rows.indexOf(s),
-                                                        "Biblioteca",
-                                                    )
+                                                    a.player?.start(rows, rows.indexOf(s), "Inicio")
                                             },
                                         )
                                 ) {
@@ -444,7 +494,8 @@ fun LibraryScreen(a: Actions, page: String) {
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        (if (page == "Inicio") smart.take(4) else smart + "Duplicados").forEach {
+                        val groups = SmartPlaylist.entries.map { it.title }
+                        (if (page == "Inicio") groups.take(4) else groups + "Duplicados").forEach {
                             name ->
                             Row(
                                 Modifier.clip(round)
@@ -465,12 +516,13 @@ fun LibraryScreen(a: Actions, page: String) {
                             }
                         }
                     }
-                    if (page == "Inicio")
-                        SongsHeader(homeSort) { a.app.set(HomeSort.KEY, it.encode()) }
+                    if (page == "Inicio") SongsHeader(a, rows, homeSort, selecting, homeQueue)
                     else Heading("Tu top")
                 }
             if (
                 page == "Inicio" &&
+                    !selecting &&
+                    !homeQueue &&
                     (a.state.entries.isEmpty() || !a.state.playing && a.state.current != null)
             )
                 item {
@@ -479,9 +531,7 @@ fun LibraryScreen(a: Actions, page: String) {
                     }
                 }
             if (
-                !selecting &&
-                    rows.isNotEmpty() &&
-                    type in listOf("Inicio", "Álbumes", "Artistas", "Carpetas")
+                !selecting && rows.isNotEmpty() && type in listOf("Álbumes", "Artistas", "Carpetas")
             )
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -602,7 +652,10 @@ fun LibraryScreen(a: Actions, page: String) {
                 }
             }
         }
-        if (selecting) SelectionActions(a, selected) { selection = null }
+        if (selecting)
+            SelectionActions(a, selected, page.takeIf { playlistTitle != null }) {
+                selection = null
+            }
     }
     if (create)
         Prompt(

@@ -4,6 +4,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -11,7 +13,7 @@ import androidx.compose.ui.*
 import com.sonora.player.data.*
 
 @Composable
-fun SelectionActions(a: Actions, songs: List<Song>, close: () -> Unit) {
+fun SelectionActions(a: Actions, songs: List<Song>, playlistSource: String?, close: () -> Unit) {
     var dialog by rememberSaveable { mutableStateOf("") }
     val pick =
         rememberLauncherForActivityResult(OpenDocument()) { cover ->
@@ -21,6 +23,23 @@ fun SelectionActions(a: Actions, songs: List<Song>, close: () -> Unit) {
             }
         }
     Row(Modifier.fillMaxWidth().background(panel, round).horizontalScroll(rememberScrollState())) {
+        if (playlistSource != null) {
+            for (shuffle in listOf(false, true)) {
+                IconButton(
+                    onClick = {
+                        a.player?.start(songs, 0, playlistSource, shuffle)
+                        close()
+                    },
+                    enabled = songs.isNotEmpty() && a.player != null,
+                    colors = IconButtonDefaults.iconButtonColors(contentColor = accent),
+                ) {
+                    Icon(
+                        if (shuffle) Icons.Rounded.Shuffle else Icons.Rounded.PlayArrow,
+                        if (shuffle) "Mezclar seleccionadas" else "Reproducir seleccionadas",
+                    )
+                }
+            }
+        }
         listOf(
                 "Reproducir siguiente",
                 "Añadir a la cola",

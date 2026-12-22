@@ -69,12 +69,15 @@ suspend fun Sonora.backup(state: SessionState): String {
         }
         lists.put(row)
     }
+    val smartCovers = JSONObject()
+    db.smartCovers().forEach { smartCovers.put(it.id, Base64.getEncoder().encodeToString(it.jpeg)) }
     val history = JSONArray()
     db.history(0).first().forEach { history.put(JSONArray(listOf(it.song, it.time, it.ms))) }
     return JSONObject()
         .put("version", 2)
         .put("tracks", tracks)
         .put("lists", lists)
+        .put("smartCovers", smartCovers)
         .put("history", history)
         .put(
             "settings",
@@ -96,7 +99,19 @@ data class Restore(
     val session: SessionState?,
     val missing: Int,
     val covers: Map<Int, ByteArray> = emptyMap(),
+    val smartCovers: List<SmartCover> = emptyList(),
 )
+
+private fun decodeCover(cover: String): ByteArray? {
+    if (cover.isBlank() || cover.length > 700000) return null
+    return runCatching { Base64.getDecoder().decode(cover) }
+        .getOrNull()
+        ?.takeIf {
+            it.size in 4..MAX_PLAYLIST_COVER_BYTES &&
+                it[0] == 0xff.toByte() &&
+                it[1] == 0xd8.toByte()
+        }
+}
 
 fun preview(text: String, songs: List<Song>, name: String): Restore {
     if (!text.trimStart().startsWith("{")) {
@@ -163,18 +178,13 @@ fun preview(text: String, songs: List<Song>, name: String): Restore {
     val imported =
         List(lists.length()) { i ->
             val l = lists.getJSONObject(i)
-            val cover = l.optString("cover")
-            if (cover.isNotBlank() && cover.length <= 700000) {
-                runCatching { Base64.getDecoder().decode(cover) }
-                    .getOrNull()
-                    ?.takeIf {
-                        it.size in 4..MAX_PLAYLIST_COVER_BYTES &&
-                            it[0] == 0xff.toByte() &&
-                            it[1] == 0xd8.toByte()
-                    }
-                    ?.let { covers[i] = it }
-            }
+            decodeCover(l.optString("cover"))?.let { covers[i] = it }
             playlist(l.getString("name"), l.getJSONArray("ids").strings().mapNotNull(mapping::get))
+        }
+    val smart = j.optJSONObject("smartCovers")
+    val smartCovers =
+        SmartPlaylist.entries.mapNotNull { group ->
+            decodeCover(smart?.optString(group.name).orEmpty())?.let { SmartCover(group.name, it) }
         }
     val settings = j.getJSONObject("settings")
     val prefs =
@@ -206,7 +216,16 @@ fun preview(text: String, songs: List<Song>, name: String): Restore {
                 s.copy(entries = items, index = items.indexOfFirst { it.key == s.current?.key })
             }
         else null
-    return Restore(people, imported, prefs, history, session, rows.length() - mapping.size, covers)
+    return Restore(
+        people,
+        imported,
+        prefs,
+        history,
+        session,
+        rows.length() - mapping.size,
+        covers,
+        smartCovers,
+    )
 }
 
 suspend fun Sonora.applyRestore(plan: Restore) {
@@ -225,6 +244,7 @@ suspend fun Sonora.applyRestore(plan: Restore) {
             db.save(list.copy(name = name))
             plan.covers[i]?.let { db.save(PlaylistCover(name, it)) }
         }
+        plan.smartCovers.forEach { db.save(it) }
         plan.history.filter { seen.add(it) }.forEach { db.listen(it) }
     }
     preferences.edit { prefs ->
