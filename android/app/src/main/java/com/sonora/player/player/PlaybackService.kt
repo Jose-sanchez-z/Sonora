@@ -580,6 +580,7 @@ class PlaybackService : MediaSessionService(), Player.Listener {
         normalize()
         artwork()
         app.refreshWidget()
+        actualizarMosaico()
     }
 
     override fun onPlayerError(error: PlaybackException) {
@@ -594,6 +595,16 @@ class PlaybackService : MediaSessionService(), Player.Listener {
         lastTick = 0
         publish(true)
         app.refreshWidget()
+        actualizarMosaico()
+    }
+
+    private fun actualizarMosaico() {
+        runCatching {
+            android.service.quicksettings.TileService.requestListeningState(
+                this,
+                android.content.ComponentName(this, PlaybackTileService::class.java),
+            )
+        }
     }
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {

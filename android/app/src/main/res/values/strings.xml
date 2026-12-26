@@ -4,4 +4,5 @@
     <string name="acceso_aleatorio_largo">Reproducir en aleatorio</string>
     <string name="acceso_favoritas">Favoritas</string>
     <string name="acceso_favoritas_largo">Abrir canciones favoritas</string>
+    <string name="mosaico_reproducir">Reproducir / Pausar</string>
 </resources>
