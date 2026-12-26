@@ -140,11 +140,24 @@ private fun Controls(a: Actions) {
     }
 }
 
+private val velocidadesRapidas = listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+
+private fun textoVelocidad(valor: Float): String =
+    when {
+        abs(valor - 1f) < 0.005f -> "1x"
+        abs(valor - 2f) < 0.005f -> "2x"
+        else -> ("%.2f".format(java.util.Locale.ROOT, valor)).trimEnd('0').trimEnd('.') + "x"
+    }
+
 @Composable
 fun PlayerScreen(a: Actions, s: Song) {
     val p = a.player ?: return
     var timer by remember { mutableStateOf(false) }
     var minutes by remember { mutableStateOf(false) }
+    var mostrarVelocidad by remember { mutableStateOf(false) }
+    val velocidadActual =
+        a.prefs["speed"]?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0.5f, 2f) ?: 1f
+    val etiquetaVelocidad = textoVelocidad(velocidadActual)
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -238,14 +251,35 @@ fun PlayerScreen(a: Actions, s: Song) {
                 minutes = false
             }
         if (a.state.sleep.isNotBlank()) Label("Apagado · " + a.state.sleep, true)
-        TextButton({ p.loop() }) {
-            Text(
-                when {
-                    a.state.b != null -> "Desactivar A–B"
-                    a.state.a != null -> "Marcar B"
-                    else -> "Bucle A–B · Marcar A"
-                }
-            )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton({ p.loop() }) {
+                Text(
+                    when {
+                        a.state.b != null -> "Desactivar A–B"
+                        a.state.a != null -> "Marcar B"
+                        else -> "Bucle A–B · Marcar A"
+                    }
+                )
+            }
+            TextButton({ mostrarVelocidad = !mostrarVelocidad }) {
+                Text(
+                    etiquetaVelocidad,
+                    color = if (abs(velocidadActual - 1f) > 0.005f) accent else muted,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+        if (mostrarVelocidad) {
+            val opciones = velocidadesRapidas.map(::textoVelocidad)
+            Chips(opciones, etiquetaVelocidad) { elegida ->
+                val valor = elegida.removeSuffix("x").toFloatOrNull() ?: 1f
+                a.app.set("speed", valor)
+                mostrarVelocidad = false
+            }
+            Spacer(Modifier.height(8.dp))
         }
         val lines by
             produceState(emptyList<Line>(), s.id) {
