@@ -266,10 +266,14 @@ fun PlayerScreen(a: Actions, s: Song) {
             Label(s.duration.clock(), true)
         }
         Controls(a)
+        val colorTarjeta = accent.toArgb()
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
             IconTap(Icons.Rounded.GraphicEq, "Ecualizador") { a.navigate("Ecualizador") }
             IconTap(Icons.Rounded.Timer, "Temporizador") { timer = !timer }
             IconTap(Icons.Rounded.Lyrics, "Letras") { a.navigate("Letras") }
+            IconTap(Icons.Rounded.Share, "Compartir") {
+                a.vm.task { a.app.compartirSonandoAhora(s, colorTarjeta) }
+            }
             IconTap(Icons.Rounded.QueueMusic, "Cola") { a.navigate("Cola") }
         }
         if (timer)

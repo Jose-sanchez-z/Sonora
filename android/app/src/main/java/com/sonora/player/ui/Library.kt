@@ -38,6 +38,7 @@ import kotlinx.coroutines.*
 @Composable
 fun Menu(a: Actions, s: Song, close: () -> Unit, edit: () -> Unit, add: () -> Unit) {
     val p = a.personal(s)
+    val colorTarjeta = accent.toArgb()
     var mood by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = close, containerColor = panel) {
         Column(Modifier.padding(horizontal = 20.dp).verticalScroll(rememberScrollState())) {
@@ -48,6 +49,9 @@ fun Menu(a: Actions, s: Song, close: () -> Unit, edit: () -> Unit, add: () -> Un
                     "Reproducir siguiente" to { a.player?.add(s, true) },
                     "Añadir a la cola" to { a.player?.add(s, false) },
                     (if (p.favorite) "Quitar de favoritos" else "Marcar favorita") to { a.fav(s) },
+                    "Compartir tarjeta" to {
+                        a.vm.task { a.app.compartirSonandoAhora(s, colorTarjeta) }
+                    },
                     "Añadir a playlist" to add,
                     "Editar archivo" to edit,
                     "Ver artista" to { a.navigate("Artistas · " + s.artist) },

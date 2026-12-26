@@ -84,49 +84,57 @@ suspend fun Context.art(song: Song): File? =
         }
     }
 
-suspend fun Context.shareCard(song: Song, lines: List<String>, tint: Int, height: Int) {
+internal fun dibujarLineaAjustada(
+    canvas: Canvas,
+    paint: Paint,
+    text: String,
+    x: Float,
+    base: Float,
+    size: Float,
+    width: Float,
+) {
+    paint.textSize = size
+    val medido = paint.measureText(text)
+    if (medido > width && medido > 0f) paint.textSize *= width / medido
+    canvas.drawText(text, x, base, paint)
+}
+
+internal fun fondoDegradado(canvas: Canvas, paint: Paint, ancho: Int, alto: Int, tint: Int) {
+    paint.shader =
+        LinearGradient(
+            0f,
+            0f,
+            ancho * 0.82f,
+            alto.toFloat(),
+            tint,
+            Color.rgb(10, 11, 15),
+            Shader.TileMode.CLAMP,
+        )
+    canvas.drawPaint(paint)
+    paint.shader = null
+    paint.color = 0x80000000.toInt()
+    canvas.drawRoundRect(48f, 52f, ancho - 48f, alto - 52f, 46f, 46f, paint)
+}
+
+internal suspend fun Context.compartirTarjetaPng(
+    bitmap: Bitmap,
+    archivo: String,
+    titulo: String,
+) {
     val uri =
         withContext(Dispatchers.IO) {
-            val bitmap = Bitmap.createBitmap(1080, height, Bitmap.Config.ARGB_8888)
-            val c = Canvas(bitmap)
-            val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-            p.shader =
-                LinearGradient(
-                    0f,
-                    0f,
-                    880f,
-                    height.toFloat(),
-                    tint,
-                    Color.rgb(10, 11, 15),
-                    Shader.TileMode.CLAMP,
+            try {
+                val dir = File(cacheDir, "cards").apply { mkdirs() }
+                val out = File(dir, archivo)
+                out.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                androidx.core.content.FileProvider.getUriForFile(
+                    this@compartirTarjetaPng,
+                    "$packageName.cards",
+                    out,
                 )
-            c.drawPaint(p)
-            p.shader = null
-            p.color = 0x80000000.toInt()
-            c.drawRoundRect(48f, 52f, 1032f, height - 52f, 46f, 46f, p)
-            val y = height / 2f - 330
-            art(song)
-                ?.let { BitmapFactory.decodeFile(it.path) }
-                ?.let { c.drawBitmap(it, null, RectF(108f, y, 292f, y + 184), p) }
-            p.color = Color.WHITE
-            p.typeface = Typeface.DEFAULT_BOLD
-            fun line(text: String, x: Float, base: Float, size: Float, width: Float) {
-                p.textSize = size
-                if (p.measureText(text) > width) p.textSize *= width / p.measureText(text)
-                c.drawText(text, x, base, p)
+            } finally {
+                bitmap.recycle()
             }
-            line(song.title, 330f, y + 82, 52f, 620f)
-            line(song.artist, 330f, y + 148, 38f, 620f)
-            lines.take(3).forEachIndexed { i, s -> line(s, 108f, y + 355 + 102 * i, 72f, 864f) }
-            line("SONORA   /   LETRAS", 108f, height - 126f, 30f, 864f)
-            val dir = File(cacheDir, "cards").apply { mkdirs() }
-            val out = File(dir, "sonora.png")
-            out.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            androidx.core.content.FileProvider.getUriForFile(
-                this@shareCard,
-                "$packageName.cards",
-                out,
-            )
         }
     val send =
         android.content.Intent(android.content.Intent.ACTION_SEND).apply {
@@ -135,7 +143,98 @@ suspend fun Context.shareCard(song: Song, lines: List<String>, tint: Int, height
             addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     startActivity(
-        android.content.Intent.createChooser(send, "Compartir letra")
+        android.content.Intent.createChooser(send, titulo)
             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
     )
+}
+
+suspend fun Context.shareCard(song: Song, lines: List<String>, tint: Int, height: Int) {
+    val bitmap =
+        withContext(Dispatchers.IO) {
+            val imagen = Bitmap.createBitmap(1080, height, Bitmap.Config.ARGB_8888)
+            val c = Canvas(imagen)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            fondoDegradado(c, p, 1080, height, tint)
+            val y = height / 2f - 330
+            art(song)
+                ?.let { BitmapFactory.decodeFile(it.path) }
+                ?.let { portada ->
+                    try {
+                        c.drawBitmap(portada, null, RectF(108f, y, 292f, y + 184), p)
+                    } finally {
+                        portada.recycle()
+                    }
+                }
+            p.color = Color.WHITE
+            p.typeface = Typeface.DEFAULT_BOLD
+            dibujarLineaAjustada(c, p, song.title, 330f, y + 82, 52f, 620f)
+            dibujarLineaAjustada(c, p, song.artist, 330f, y + 148, 38f, 620f)
+            lines.take(3).forEachIndexed { i, s ->
+                dibujarLineaAjustada(c, p, s, 108f, y + 355 + 102 * i, 72f, 864f)
+            }
+            dibujarLineaAjustada(c, p, "SONORA   /   LETRAS", 108f, height - 126f, 30f, 864f)
+            imagen
+        }
+    compartirTarjetaPng(bitmap, "sonora.png", "Compartir letra")
+}
+
+suspend fun Context.compartirSonandoAhora(song: Song, tint: Int) {
+    val ancho = 1080
+    val alto = 1350
+    val bitmap =
+        withContext(Dispatchers.IO) {
+            val imagen = Bitmap.createBitmap(ancho, alto, Bitmap.Config.ARGB_8888)
+            val c = Canvas(imagen)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            fondoDegradado(c, p, ancho, alto, tint)
+            val marco = RectF(150f, 130f, 930f, 910f)
+            val recorte = Path().apply { addRoundRect(marco, 40f, 40f, Path.Direction.CW) }
+            val portada = art(song)?.let { BitmapFactory.decodeFile(it.path) }
+            c.save()
+            c.clipPath(recorte)
+            if (portada != null) {
+                try {
+                    c.drawBitmap(portada, null, marco, p)
+                } finally {
+                    portada.recycle()
+                }
+            } else {
+                val tono = ((song.album.ifBlank { song.title }.hashCode() and 0xffff) % 360).toFloat()
+                p.shader =
+                    LinearGradient(
+                        marco.left,
+                        marco.top,
+                        marco.right,
+                        marco.bottom,
+                        Color.HSVToColor(floatArrayOf(tono, 0.54f, 0.64f)),
+                        Color.HSVToColor(floatArrayOf(tono, 0.54f, 0.22f)),
+                        Shader.TileMode.CLAMP,
+                    )
+                c.drawRect(marco, p)
+                p.shader = null
+                p.color = 0xCCFFFFFF.toInt()
+                p.textSize = 260f
+                p.textAlign = Paint.Align.CENTER
+                c.drawText("♪", marco.centerX(), marco.centerY() + 90f, p)
+                p.textAlign = Paint.Align.LEFT
+            }
+            c.restore()
+            p.typeface = Typeface.DEFAULT_BOLD
+            p.color = tint
+            dibujarLineaAjustada(c, p, "SONANDO AHORA", 150f, 995f, 30f, 780f)
+            p.color = Color.WHITE
+            dibujarLineaAjustada(c, p, song.title, 150f, 1075f, 64f, 780f)
+            p.color = Color.rgb(200, 204, 214)
+            p.typeface = Typeface.DEFAULT
+            dibujarLineaAjustada(c, p, song.artist.ifBlank { "Artista desconocido" }, 150f, 1135f, 40f, 780f)
+            if (song.album.isNotBlank()) {
+                p.color = Color.rgb(155, 160, 172)
+                dibujarLineaAjustada(c, p, song.album, 150f, 1185f, 30f, 780f)
+            }
+            p.color = Color.WHITE
+            p.typeface = Typeface.DEFAULT_BOLD
+            dibujarLineaAjustada(c, p, "SONORA", 150f, alto - 96f, 28f, 780f)
+            imagen
+        }
+    compartirTarjetaPng(bitmap, "ahora.png", "Compartir Sonando ahora")
 }
