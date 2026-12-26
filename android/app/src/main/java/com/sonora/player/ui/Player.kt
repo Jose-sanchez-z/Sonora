@@ -158,6 +158,7 @@ fun PlayerScreen(a: Actions, s: Song) {
     var timer by remember { mutableStateOf(false) }
     var minutes by remember { mutableStateOf(false) }
     var mostrarVelocidad by remember { mutableStateOf(false) }
+    val modoVinilo = a.prefs["vinyl"] == "true"
     var pulsoFavorita by remember { mutableIntStateOf(0) }
     var corazonLleno by remember { mutableStateOf(true) }
     val escalaCorazon = remember { Animatable(0f) }
@@ -183,11 +184,12 @@ fun PlayerScreen(a: Actions, s: Song) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
+        val modificadorBase =
             Modifier.widthIn(max = 430.dp)
                 .fillMaxWidth(.94f)
                 .aspectRatio(1f)
-                .swipe(a, false)
+        Box(
+            (if (modoVinilo) modificadorBase else modificadorBase.swipe(a, false))
                 .pointerInput(s.id) {
                     detectTapGestures(
                         onDoubleTap = {
@@ -201,7 +203,11 @@ fun PlayerScreen(a: Actions, s: Song) {
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Cover(s, Modifier.fillMaxSize())
+            if (modoVinilo) {
+                CaratulaVinilo(s, a.state.playing, a.position, { destino -> p.seek(destino) })
+            } else {
+                Cover(s, Modifier.fillMaxSize())
+            }
             if (opacidadCorazon.value > 0f) {
                 Icon(
                     if (corazonLleno) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -328,6 +334,13 @@ fun PlayerScreen(a: Actions, s: Song) {
                     fontWeight = FontWeight.SemiBold,
                 )
             }
+            TextButton({ a.app.set("vinyl", !modoVinilo) }) {
+                Text(
+                    if (modoVinilo) "Vinilo" else "Portada",
+                    color = if (modoVinilo) accent else muted,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
         }
         if (mostrarVelocidad) {
             val opciones = velocidadesRapidas.map(::textoVelocidad)
@@ -364,6 +377,101 @@ fun PlayerScreen(a: Actions, s: Song) {
                         color = if (i == 0) Color.White else muted,
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CaratulaVinilo(
+    s: Song,
+    sonando: Boolean,
+    posicion: Long,
+    irA: (Long) -> Unit,
+) {
+    val duracion = s.duration.coerceAtLeast(1L)
+    val posicionActual by rememberUpdatedState(posicion)
+    val buscar by rememberUpdatedState(irA)
+    var angulo by remember(s.id) { mutableFloatStateOf(0f) }
+    var vistaPrevia by remember(s.id) { mutableStateOf<Long?>(null) }
+    var arrastrando by remember { mutableStateOf(false) }
+
+    LaunchedEffect(s.id, sonando, arrastrando) {
+        if (!sonando || arrastrando) return@LaunchedEffect
+        var ultimo = withFrameNanos { it }
+        while (true) {
+            val ahora = withFrameNanos { it }
+            val segundos = (ahora - ultimo) / 1_000_000_000f
+            ultimo = ahora
+            angulo = (angulo + segundos * 24f) % 360f
+        }
+    }
+
+    Box(
+        Modifier.fillMaxSize()
+            .padding(8.dp)
+            .pointerInput(s.id, duracion) {
+                var objetivo = 0L
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        arrastrando = true
+                        objetivo = posicionActual
+                        vistaPrevia = objetivo
+                    },
+                    onDragCancel = {
+                        arrastrando = false
+                        vistaPrevia = null
+                    },
+                    onDragEnd = {
+                        arrastrando = false
+                        vistaPrevia = null
+                        buscar(objetivo)
+                    },
+                ) { change, dx ->
+                    change.consume()
+                    val deltaMs = (dx * 120f).toLong()
+                    objetivo = (objetivo + deltaMs).coerceIn(0L, duracion)
+                    vistaPrevia = objetivo
+                    angulo = (angulo + dx * 0.6f) % 360f
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.fillMaxSize()
+                .graphicsLayer { rotationZ = angulo }
+                .clip(CircleShape)
+                .background(Color(0xFF121316)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val radioMaximo = size.minDimension / 2f
+                for (i in 1..10) {
+                    val fraccion = 0.66f + i * 0.03f
+                    drawCircle(
+                        color = Color.White.copy(alpha = if (i % 2 == 0) 0.05f else 0.025f),
+                        radius = radioMaximo * fraccion,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f),
+                    )
+                }
+            }
+            Cover(s, Modifier.fillMaxSize(0.62f).clip(CircleShape))
+            Box(
+                Modifier.size(20.dp)
+                    .clip(CircleShape)
+                    .background(ink)
+                    .border(2.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+            )
+        }
+        vistaPrevia?.let { ms ->
+            Box(
+                Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom = 14.dp)
+                    .clip(CircleShape)
+                    .background(ink.copy(alpha = 0.85f))
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+            ) {
+                Label("${ms.clock()} / ${duracion.clock()}", true, accent)
             }
         }
     }
