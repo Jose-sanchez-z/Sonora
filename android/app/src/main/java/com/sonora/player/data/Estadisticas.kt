@@ -17,6 +17,32 @@ data class ResumenMensual(
     val topGenero: String?,
 )
 
+fun rangoHaceUnAno(
+    hoy: LocalDate = LocalDate.now(),
+    margenDias: Long = 7,
+    zona: ZoneId = ZoneId.systemDefault(),
+): Pair<Long, Long> {
+    val centro = hoy.minusYears(1)
+    val inicio = centro.minusDays(margenDias).atStartOfDay(zona).toInstant().toEpochMilli()
+    val fin = centro.plusDays(margenDias + 1).atStartOfDay(zona).toInstant().toEpochMilli() - 1L
+    return inicio to fin
+}
+
+fun cancionesDeRecuerdos(
+    historial: List<Listen>,
+    disponibles: List<Song>,
+    limite: Int = 10,
+): List<Song> {
+    val porId = disponibles.associateBy { it.id }
+    return historial
+        .filter { it.ms > 0L && it.song in porId }
+        .groupBy { it.song }
+        .entries
+        .sortedByDescending { (_, registros) -> registros.sumOf { it.ms } }
+        .take(limite)
+        .mapNotNull { porId[it.key] }
+}
+
 fun rangoMes(mes: YearMonth, zona: ZoneId = ZoneId.systemDefault()): Pair<Long, Long> {
     val inicio = mes.atDay(1).atStartOfDay(zona).toInstant().toEpochMilli()
     val fin = mes.plusMonths(1).atDay(1).atStartOfDay(zona).toInstant().toEpochMilli() - 1L

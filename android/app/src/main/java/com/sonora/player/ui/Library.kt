@@ -506,7 +506,9 @@ fun LibraryScreen(a: Actions, page: String) {
                             }
                         }
                     }
+                    if (page == "Inicio") SeccionRecuerdos(a, visible, mostrarSiVacio = false)
                     if (page == "Mi Mix") {
+                        SeccionRecuerdos(a, visible, mostrarSiVacio = true)
                         MezclaEstadoAnimo(a, visible)
                         SeccionResumenMensual(a)
                         SeccionLogros(a)
@@ -734,6 +736,39 @@ private fun MezclaEstadoAnimo(a: Actions, visible: List<Song>) {
                 Icon(Icons.Rounded.Shuffle, null, tint = accent, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Label("$nombre · $cantidad", true, Color.White)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SeccionRecuerdos(a: Actions, visible: List<Song>, mostrarSiVacio: Boolean) {
+    val (desde, hasta) = remember { rangoHaceUnAno() }
+    val historial by
+        remember(desde, hasta) { a.vm.db.historialEntre(desde, hasta).flowOn(Dispatchers.Default) }
+            .collectAsStateWithLifecycle(emptyList())
+    val recuerdos = remember(historial, visible) { cancionesDeRecuerdos(historial, visible) }
+    if (recuerdos.isEmpty() && !mostrarSiVacio) return
+    Heading("Hace un año escuchabas…")
+    if (recuerdos.isEmpty()) {
+        Text(
+            "Cuando tengas escuchas de hace un año aparecerán tus recuerdos aquí.",
+            color = muted,
+            fontSize = 13.sp,
+        )
+        return
+    }
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        itemsIndexed(recuerdos, key = { _, s -> "recuerdo:${s.id}" }) { indice, s ->
+            Column(
+                Modifier.width(136.dp).clickable {
+                    a.player?.start(recuerdos, indice, "Recuerdos")
+                }
+            ) {
+                Cover(s, Modifier.size(136.dp))
+                Spacer(Modifier.height(6.dp))
+                Label(s.title)
+                Label(s.artist, true)
             }
         }
     }

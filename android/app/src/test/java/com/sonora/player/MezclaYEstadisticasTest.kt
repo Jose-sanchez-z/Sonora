@@ -112,4 +112,23 @@ class MezclaYEstadisticasTest {
         assertEquals("Luz", resumen.topAlbum)
         assertEquals("Pop", resumen.topGenero)
     }
+
+    @Test
+    fun recuerdosOrdenaPorTiempoYOmiteNoDisponibles() {
+        val hoy = LocalDate.of(2026, 12, 26)
+        val (desde, hasta) = rangoHaceUnAno(hoy, margenDias = 7, zona = ZoneOffset.UTC)
+        val centro = hoy.minusYears(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        assertTrue(centro in desde..hasta)
+        val disponibles = listOf(cancion("1", "Uno"), cancion("2", "Dos"))
+        val historial =
+            listOf(
+                Listen(song = "2", time = centro, ms = 120_000L),
+                Listen(song = "1", time = centro, ms = 60_000L),
+                Listen(song = "borrada", time = centro, ms = 999_000L),
+            )
+        assertEquals(
+            listOf("2", "1"),
+            cancionesDeRecuerdos(historial, disponibles).map { it.id },
+        )
+    }
 }
