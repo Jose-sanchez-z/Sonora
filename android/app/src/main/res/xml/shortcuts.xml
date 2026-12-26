@@ -1,0 +1,24 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="aleatorio"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_shuffle"
+        android:shortcutShortLabel="@string/acceso_aleatorio"
+        android:shortcutLongLabel="@string/acceso_aleatorio_largo">
+        <intent
+            android:action="com.sonora.player.ACTION_SHUFFLE"
+            android:targetPackage="com.sonora.player"
+            android:targetClass="com.sonora.player.MainActivity"/>
+    </shortcut>
+    <shortcut
+        android:shortcutId="favoritas"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_favorite"
+        android:shortcutShortLabel="@string/acceso_favoritas"
+        android:shortcutLongLabel="@string/acceso_favoritas_largo">
+        <intent
+            android:action="com.sonora.player.ACTION_FAVORITES"
+            android:targetPackage="com.sonora.player"
+            android:targetClass="com.sonora.player.MainActivity"/>
+    </shortcut>
+</shortcuts>

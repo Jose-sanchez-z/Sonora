@@ -238,17 +238,7 @@ fun LibraryScreen(a: Actions, page: String) {
     val list = a.lists.find { type == "Playlists" && it.name == detail }
     val playlistTitle = smart?.title ?: list?.name
     val visible =
-        remember(a.songs, a.people, a.prefs) {
-            a.songs.filter {
-                !a.personal(it).hidden &&
-                    it.duration >= (a.prefs["minimum"]?.toIntOrNull() ?: 30) * 1000L &&
-                    matchesFolder(
-                        it.folder,
-                        a.prefs["include"].orEmpty(),
-                        a.prefs["exclude"].orEmpty(),
-                    )
-            }
-        }
+        remember(a.songs, a.people, a.prefs) { a.songs.visibles(a.people, a.prefs) }
     var playlistOrder by rememberSaveable(page) { mutableStateOf(PlaylistOrder.MANUAL) }
     var rename by rememberSaveable(page) { mutableStateOf(false) }
     var coverTarget by rememberSaveable { mutableStateOf<String?>(null) }

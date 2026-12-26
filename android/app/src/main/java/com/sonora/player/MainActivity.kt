@@ -28,6 +28,8 @@ import kotlinx.coroutines.flow.*
 class MainActivity : ComponentActivity() {
     companion object {
         const val OPEN_PLAYER = "com.sonora.player.OPEN_PLAYER"
+        const val PLAY_SHUFFLE = "com.sonora.player.ACTION_SHUFFLE"
+        const val OPEN_FAVORITES = "com.sonora.player.ACTION_FAVORITES"
     }
 
     private val vm by viewModels<MusicModel>()
@@ -96,8 +98,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent) {
-        if (intent.action == OPEN_PLAYER && vm.stack.last() != "Reproductor") {
-            vm.stack.add("Reproductor")
+        when (intent.action) {
+            OPEN_PLAYER ->
+                if (vm.stack.last() != "Reproductor") vm.stack.add("Reproductor")
+            OPEN_FAVORITES ->
+                if (vm.stack.last() != SmartPlaylist.FAVORITES.title) {
+                    vm.stack.add(SmartPlaylist.FAVORITES.title)
+                }
+            PLAY_SHUFFLE -> vm.iniciarAleatorioDesdeAcceso()
         }
     }
 
@@ -221,6 +229,45 @@ class MusicModel(val app: Sonora) : AndroidViewModel(app) {
                 scanning.value = false
             }
         }
+    }
+
+    private var accesoAleatorioJob: Job? = null
+
+    fun iniciarAleatorioDesdeAcceso() {
+        accesoAleatorioJob?.cancel()
+        accesoAleatorioJob =
+            viewModelScope.launch {
+                if (!app.readable()) {
+                    message("Permite el acceso a tu música para reproducir")
+                    return@launch
+                }
+                val personas =
+                    withContext(Dispatchers.IO) { app.db.people().first().associateBy { it.id } }
+                val ajustes =
+                    withContext(Dispatchers.IO) {
+                        app.preferences.data
+                            .first()
+                            .asMap()
+                            .entries
+                            .associate { it.key.name to it.value.toString() }
+                    }
+                val lista =
+                    withTimeoutOrNull(8000L) { songs.first { it.isNotEmpty() } }
+                        ?.visibles(personas, ajustes)
+                        .orEmpty()
+                if (lista.isEmpty()) {
+                    message("No hay canciones disponibles")
+                    return@launch
+                }
+                val servicio =
+                    withTimeoutOrNull(8000L) { app.playback.filterNotNull().first() }
+                        ?: run {
+                            message("No se pudo iniciar la reproducción")
+                            return@launch
+                        }
+                servicio.start(lista, 0, "Inicio", random = true)
+                if (stack.last() != "Reproductor") stack.add("Reproductor")
+            }
     }
 
     fun update(id: String, edit: (Personal) -> Personal) = task { app.change(id, edit) }

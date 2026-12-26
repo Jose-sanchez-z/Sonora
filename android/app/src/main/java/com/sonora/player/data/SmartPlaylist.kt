@@ -1,5 +1,18 @@
 package com.sonora.player.data
 
+import com.sonora.player.domain.matchesFolder
+
+fun List<Song>.visibles(people: Map<String, Personal>, prefs: Map<String, String>): List<Song> {
+    val minima = (prefs["minimum"]?.toIntOrNull() ?: 30) * 1000L
+    val incluir = prefs["include"].orEmpty()
+    val excluir = prefs["exclude"].orEmpty()
+    return filter { cancion ->
+        people[cancion.id]?.hidden != true &&
+            cancion.duration >= minima &&
+            matchesFolder(cancion.folder, incluir, excluir)
+    }
+}
+
 enum class SmartPlaylist(val title: String) {
     FAVORITES("Favoritas"),
     MOST_PLAYED("Más escuchadas"),
