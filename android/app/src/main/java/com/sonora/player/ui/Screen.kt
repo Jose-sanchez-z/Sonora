@@ -13,6 +13,7 @@ import androidx.activity.compose.*
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.animation.*
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
@@ -392,13 +393,24 @@ fun SonoraScreen(vm: MusicModel) {
             snackbarHost = { SnackbarHost(snack) },
             containerColor = ink,
             bottomBar = {
-                if (playlistPage && playing != null)
-                    Box(Modifier.navigationBarsPadding().padding(vertical = 6.dp)) {
-                        Mini(a, playing)
+                val mostrarMini = playing != null && (playlistPage || page in tabs)
+                Column(Modifier.navigationBarsPadding().background(ink)) {
+                    AnimatedVisibility(
+                        visible = mostrarMini,
+                        enter =
+                            slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it } +
+                                fadeIn(tween(220)),
+                        exit =
+                            slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { it } +
+                                fadeOut(tween(180)),
+                    ) {
+                        if (playing != null) {
+                            Box(Modifier.padding(vertical = if (playlistPage) 6.dp else 0.dp)) {
+                                Mini(a, playing)
+                            }
+                        }
                     }
-                else if (page in tabs)
-                    Column(Modifier.navigationBarsPadding().background(ink)) {
-                        if (playing != null) Mini(a, playing)
+                    if (page in tabs) {
                         Row(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -420,21 +432,22 @@ fun SonoraScreen(vm: MusicModel) {
                             }
                         }
                     }
+                }
             },
         ) { padding ->
+            val opacidadFondo by
+                animateFloatAsState(
+                    if (page == "Reproductor" || page == "Letras") .29f
+                    else if (playlistPage) .17f else .09f,
+                    animationSpec = tween(280),
+                    label = "Fondo",
+                )
             Column(
                 Modifier.fillMaxSize()
                     .padding(padding)
                     .background(
                         Brush.verticalGradient(
-                            listOf(
-                                primary.copy(
-                                    alpha =
-                                        if (page == "Reproductor" || page == "Letras") .29f
-                                        else if (playlistPage) .17f else .09f
-                                ),
-                                ink,
-                            )
+                            listOf(primary.copy(alpha = opacidadFondo), ink)
                         )
                     )
                     .padding(horizontal = 18.dp)
@@ -466,50 +479,76 @@ fun SonoraScreen(vm: MusicModel) {
                         else if (playing != null)
                             IconTap(Icons.Rounded.MoreVert, "Opciones") { menu = playing }
                     }
-                when {
-                    !allowed && page != "Ajustes" ->
-                        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
-                            Icon(
-                                Icons.Rounded.GraphicEq,
-                                null,
-                                Modifier.size(88.dp),
-                                tint = primary,
-                            )
-                            Heading("Toda tu música, sin conexión")
-                            Text(
-                                "Permite que Sonora lea los archivos de audio de este dispositivo.",
-                                color = muted,
-                            )
-                            Button(
-                                { request.launch(audioPermission) },
-                                Modifier.padding(vertical = 20.dp),
+                AnimatedContent(
+                    targetState = page,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    transitionSpec = {
+                        when {
+                            targetState == "Reproductor" ->
+                                (slideInVertically(tween(320, easing = FastOutSlowInEasing)) {
+                                    it / 2
+                                } + fadeIn(tween(260))) togetherWith fadeOut(tween(180))
+                            initialState == "Reproductor" ->
+                                fadeIn(tween(240)) togetherWith
+                                    (slideOutVertically(tween(280, easing = FastOutSlowInEasing)) {
+                                        it / 2
+                                    } + fadeOut(tween(220)))
+                            else -> fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                        }.using(sizeTransform = null)
+                    },
+                    label = "Transición pantalla",
+                ) { pagina ->
+                    when {
+                        !allowed && pagina != "Ajustes" ->
+                            Column(
+                                Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.Center,
                             ) {
-                                Text("Acceder a mi música")
+                                Icon(
+                                    Icons.Rounded.GraphicEq,
+                                    null,
+                                    Modifier.size(88.dp),
+                                    tint = primary,
+                                )
+                                Heading("Toda tu música, sin conexión")
+                                Text(
+                                    "Permite que Sonora lea los archivos de audio de este dispositivo.",
+                                    color = muted,
+                                )
+                                Button(
+                                    { request.launch(audioPermission) },
+                                    Modifier.padding(vertical = 20.dp),
+                                ) {
+                                    Text("Acceder a mi música")
+                                }
+                            }
+                        pagina == "Organizar" -> OrganizerScreen(a)
+                        pagina == "Ajustes" -> Settings(a)
+                        pagina == "Editar archivo" ->
+                            byId[editor]?.let { Editor(a, it) } ?: Text("Archivo no disponible")
+                        pagina == "Ecualizador" -> Equalizer(a)
+                        pagina == "Cola" -> QueueScreen(a, byId)
+                        pagina == "Reproductor" -> {
+                            when {
+                                playing != null -> PlayerScreen(a, playing)
+                                service == null ->
+                                    Box(
+                                        Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        CircularProgressIndicator()
+                                    }
+                                else ->
+                                    Column {
+                                        Text("No hay una canción activa.")
+                                        TextButton(onClick = back) { Text("Volver") }
+                                    }
                             }
                         }
-                    page == "Organizar" -> OrganizerScreen(a)
-                    page == "Ajustes" -> Settings(a)
-                    page == "Editar archivo" ->
-                        byId[editor]?.let { Editor(a, it) } ?: Text("Archivo no disponible")
-                    page == "Ecualizador" -> Equalizer(a)
-                    page == "Cola" -> QueueScreen(a, byId)
-                    page == "Reproductor" -> {
-                        when {
-                            playing != null -> PlayerScreen(a, playing)
-                            service == null ->
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    CircularProgressIndicator()
-                                }
-                            else ->
-                                Column {
-                                    Text("No hay una canción activa.")
-                                    TextButton(onClick = back) { Text("Volver") }
-                                }
-                        }
+                        pagina == "Letras" && playing != null ->
+                            key(playing.id) { LyricsScreen(a, playing) }
+                        else -> LibraryScreen(a, pagina)
                     }
-                    page == "Letras" && playing != null ->
-                        key(playing.id) { LyricsScreen(a, playing) }
-                    else -> LibraryScreen(a, page)
                 }
             }
         }
