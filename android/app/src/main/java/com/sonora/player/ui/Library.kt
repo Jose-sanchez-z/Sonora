@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -506,6 +508,7 @@ fun LibraryScreen(a: Actions, page: String) {
                     }
                     if (page == "Mi Mix") {
                         MezclaEstadoAnimo(a, visible)
+                        SeccionResumenMensual(a)
                         SeccionLogros(a)
                     }
                     if (page == "Inicio") SongsHeader(a, rows, homeSort, selecting, homeQueue)
@@ -731,6 +734,81 @@ private fun MezclaEstadoAnimo(a: Actions, visible: List<Song>) {
                 Icon(Icons.Rounded.Shuffle, null, tint = accent, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Label("$nombre · $cantidad", true, Color.White)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SeccionResumenMensual(a: Actions) {
+    val mesActual = remember { java.time.YearMonth.now() }
+    var mesSeleccionado by remember { mutableStateOf(mesActual) }
+    val (desde, hasta) = remember(mesSeleccionado) { rangoMes(mesSeleccionado) }
+    val historial by
+        remember(desde, hasta) { a.vm.db.historialEntre(desde, hasta).flowOn(Dispatchers.Default) }
+            .collectAsStateWithLifecycle(emptyList())
+    val porId = remember(a.songs) { a.songs.associateBy { it.id } }
+    val resumen =
+        remember(mesSeleccionado, historial, porId) {
+            calcularResumenMensual(mesSeleccionado, historial, porId)
+        }
+    val colorTarjeta = accent.toArgb()
+    Heading("Resumen mensual")
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(round)
+            .background(panel)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            IconTap(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Mes anterior") {
+                mesSeleccionado = mesSeleccionado.minusMonths(1)
+            }
+            Label(resumen.tituloMes)
+            IconButton(
+                onClick = { mesSeleccionado = mesSeleccionado.plusMonths(1) },
+                enabled = mesSeleccionado.isBefore(mesActual),
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    "Mes siguiente",
+                    tint = if (mesSeleccionado.isBefore(mesActual)) Color.White else muted.copy(alpha = 0.35f),
+                )
+            }
+        }
+        if (resumen.tiempoMs <= 0L) {
+            Text(
+                "Aún no hay escuchas registradas en este mes.",
+                color = muted,
+                fontSize = 13.sp,
+            )
+        } else {
+            val horas = resumen.tiempoMs / 3_600_000L
+            val minutos = (resumen.tiempoMs / 60_000L) % 60L
+            Text(
+                "$horas h $minutos min",
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Black,
+                color = accent,
+            )
+            Label("${resumen.cancionesDistintas} canciones escuchadas", true)
+            resumen.topCancion?.let { Label("Top canción · ${it.title}") }
+            resumen.topArtista?.let { Label("Top artista · $it", true) }
+            resumen.topAlbum?.let { Label("Top álbum · $it", true) }
+            resumen.topGenero?.let { Label("Top género · $it", true) }
+            Spacer(Modifier.height(4.dp))
+            FilledTonalButton(
+                onClick = { a.vm.task { a.app.compartirResumenMensual(resumen, colorTarjeta) } },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Rounded.Share, null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Compartir resumen")
             }
         }
     }

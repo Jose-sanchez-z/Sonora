@@ -2,7 +2,65 @@ package com.sonora.player.data
 
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
+import java.time.format.TextStyle
+import java.util.Locale
+
+data class ResumenMensual(
+    val tituloMes: String,
+    val tiempoMs: Long,
+    val cancionesDistintas: Int,
+    val topCancion: Song?,
+    val topArtista: String?,
+    val topAlbum: String?,
+    val topGenero: String?,
+)
+
+fun rangoMes(mes: YearMonth, zona: ZoneId = ZoneId.systemDefault()): Pair<Long, Long> {
+    val inicio = mes.atDay(1).atStartOfDay(zona).toInstant().toEpochMilli()
+    val fin = mes.plusMonths(1).atDay(1).atStartOfDay(zona).toInstant().toEpochMilli() - 1L
+    return inicio to fin
+}
+
+fun calcularResumenMensual(
+    mes: YearMonth,
+    historial: List<Listen>,
+    canciones: Map<String, Song>,
+): ResumenMensual {
+    val nombreMes =
+        mes.month.getDisplayName(TextStyle.FULL, Locale.forLanguageTag("es")).replaceFirstChar {
+            it.titlecase(Locale.forLanguageTag("es"))
+        }
+    val titulo = "$nombreMes ${mes.year}"
+    val validos = historial.filter { it.ms > 0L }
+    val tiempoMs = validos.sumOf { it.ms }
+    val distintas = validos.map { it.song }.distinct().size
+
+    fun mejorPor(selector: (Song) -> String?): String? =
+        validos
+            .groupBy { canciones[it.song]?.let(selector)?.ifBlank { null } }
+            .filterKeys { it != null }
+            .maxByOrNull { (_, registros) -> registros.sumOf { it.ms } }
+            ?.key
+
+    val topId =
+        validos
+            .filter { it.song in canciones }
+            .groupBy { it.song }
+            .maxByOrNull { (_, registros) -> registros.sumOf { it.ms } }
+            ?.key
+
+    return ResumenMensual(
+        tituloMes = titulo,
+        tiempoMs = tiempoMs,
+        cancionesDistintas = distintas,
+        topCancion = topId?.let(canciones::get),
+        topArtista = mejorPor { it.artist },
+        topAlbum = mejorPor { it.album },
+        topGenero = mejorPor { it.genre },
+    )
+}
 
 data class Logro(
     val titulo: String,

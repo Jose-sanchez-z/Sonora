@@ -190,6 +190,9 @@ interface Library {
     @Query("SELECT * FROM Listen WHERE time>=:since ORDER BY time DESC")
     fun history(since: Long): Flow<List<Listen>>
 
+    @Query("SELECT * FROM Listen WHERE time BETWEEN :desde AND :hasta ORDER BY time DESC")
+    fun historialEntre(desde: Long, hasta: Long): Flow<List<Listen>>
+
     @Insert suspend fun index(value: SearchIndex)
 
     @Query("DELETE FROM SearchIndex WHERE rowid=(SELECT rowid FROM Song WHERE id=:id)")

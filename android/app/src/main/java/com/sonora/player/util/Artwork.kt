@@ -238,3 +238,86 @@ suspend fun Context.compartirSonandoAhora(song: Song, tint: Int) {
         }
     compartirTarjetaPng(bitmap, "ahora.png", "Compartir Sonando ahora")
 }
+
+suspend fun Context.compartirResumenMensual(resumen: ResumenMensual, tint: Int) {
+    val ancho = 1080
+    val alto = 1350
+    val bitmap =
+        withContext(Dispatchers.IO) {
+            val imagen = Bitmap.createBitmap(ancho, alto, Bitmap.Config.ARGB_8888)
+            val c = Canvas(imagen)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            fondoDegradado(c, p, ancho, alto, tint)
+            p.typeface = Typeface.DEFAULT_BOLD
+            p.color = tint
+            dibujarLineaAjustada(c, p, "RESUMEN MENSUAL", 108f, 156f, 32f, 864f)
+            p.color = Color.WHITE
+            dibujarLineaAjustada(c, p, resumen.tituloMes, 108f, 232f, 68f, 864f)
+
+            val horas = resumen.tiempoMs / 3_600_000L
+            val minutos = (resumen.tiempoMs / 60_000L) % 60L
+            p.color = tint
+            dibujarLineaAjustada(c, p, "$horas h $minutos min", 108f, 360f, 84f, 864f)
+            p.color = Color.rgb(200, 204, 214)
+            p.typeface = Typeface.DEFAULT
+            dibujarLineaAjustada(
+                c,
+                p,
+                "${resumen.cancionesDistintas} canciones escuchadas",
+                108f,
+                420f,
+                38f,
+                864f,
+            )
+
+            val top = resumen.topCancion
+            if (top != null) {
+                val marco = RectF(108f, 490f, 308f, 690f)
+                val portada = art(top)?.let { BitmapFactory.decodeFile(it.path) }
+                if (portada != null) {
+                    val recorte = Path().apply { addRoundRect(marco, 26f, 26f, Path.Direction.CW) }
+                    c.save()
+                    c.clipPath(recorte)
+                    try {
+                        c.drawBitmap(portada, null, marco, p)
+                    } finally {
+                        portada.recycle()
+                    }
+                    c.restore()
+                }
+                val inicioTexto = if (portada != null) 340f else 108f
+                val anchoTexto = ancho - inicioTexto - 108f
+                p.color = Color.rgb(175, 179, 189)
+                p.typeface = Typeface.DEFAULT_BOLD
+                dibujarLineaAjustada(c, p, "CANCIÓN DESTACADA", inicioTexto, 550f, 26f, anchoTexto)
+                p.color = Color.WHITE
+                dibujarLineaAjustada(c, p, top.title, inicioTexto, 616f, 52f, anchoTexto)
+                p.color = Color.rgb(200, 204, 214)
+                p.typeface = Typeface.DEFAULT
+                dibujarLineaAjustada(c, p, top.artist, inicioTexto, 668f, 36f, anchoTexto)
+            }
+
+            var y = 800f
+            val filas =
+                listOfNotNull(
+                    resumen.topArtista?.let { "Artista principal" to it },
+                    resumen.topAlbum?.let { "Álbum principal" to it },
+                    resumen.topGenero?.let { "Género principal" to it },
+                )
+            for ((etiqueta, valor) in filas) {
+                p.color = Color.rgb(175, 179, 189)
+                p.typeface = Typeface.DEFAULT
+                dibujarLineaAjustada(c, p, etiqueta, 108f, y, 28f, 864f)
+                p.color = Color.WHITE
+                p.typeface = Typeface.DEFAULT_BOLD
+                dibujarLineaAjustada(c, p, valor, 108f, y + 54f, 48f, 864f)
+                y += 130f
+            }
+
+            p.color = Color.WHITE
+            p.typeface = Typeface.DEFAULT_BOLD
+            dibujarLineaAjustada(c, p, "SONORA   /   MI MIX", 108f, alto - 96f, 28f, 864f)
+            imagen
+        }
+    compartirTarjetaPng(bitmap, "resumen.png", "Compartir resumen mensual")
+}

@@ -2,6 +2,7 @@ package com.sonora.player
 
 import com.sonora.player.data.*
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneOffset
 import org.junit.Assert.*
 import org.junit.Test
@@ -86,5 +87,29 @@ class MezclaYEstadisticasTest {
         assertFalse(logros.getValue("Hábito de oro").logrado)
         assertTrue(logros.getValue("Coleccionista").logrado)
         assertTrue(logros.getValue("Melómano").logrado)
+    }
+
+    @Test
+    fun resumenMensualAgrupaPorTiempoEscuchado() {
+        val mes = YearMonth.of(2026, 11)
+        val (desde, hasta) = rangoMes(mes, ZoneOffset.UTC)
+        assertTrue(hasta > desde)
+        val c1 = cancion("1", "Aurora").copy(artist = "Ana", album = "Luz", genre = "Pop")
+        val c2 = cancion("2", "Brisa").copy(artist = "Luis", album = "Mar", genre = "Rock")
+        val canciones = mapOf("1" to c1, "2" to c2)
+        val historial =
+            listOf(
+                Listen(song = "1", time = desde + 1000L, ms = 180_000L),
+                Listen(song = "1", time = desde + 2000L, ms = 120_000L),
+                Listen(song = "2", time = desde + 3000L, ms = 60_000L),
+            )
+        val resumen = calcularResumenMensual(mes, historial, canciones)
+        assertEquals("Noviembre 2026", resumen.tituloMes)
+        assertEquals(360_000L, resumen.tiempoMs)
+        assertEquals(2, resumen.cancionesDistintas)
+        assertEquals("Aurora", resumen.topCancion?.title)
+        assertEquals("Ana", resumen.topArtista)
+        assertEquals("Luz", resumen.topAlbum)
+        assertEquals("Pop", resumen.topGenero)
     }
 }
