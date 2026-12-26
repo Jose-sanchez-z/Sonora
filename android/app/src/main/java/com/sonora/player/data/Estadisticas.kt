@@ -1,0 +1,81 @@
+package com.sonora.player.data
+
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+data class Logro(
+    val titulo: String,
+    val detalle: String,
+    val actual: Int,
+    val meta: Int,
+) {
+    val logrado: Boolean
+        get() = actual >= meta
+}
+
+fun rachaMaximaDias(historial: List<Listen>, zona: ZoneId = ZoneId.systemDefault()): Int {
+    val dias =
+        historial
+            .filter { it.ms > 0L }
+            .map { Instant.ofEpochMilli(it.time).atZone(zona).toLocalDate() }
+            .distinct()
+            .sorted()
+    if (dias.isEmpty()) return 0
+    var maxima = 1
+    var actual = 1
+    for (i in 1 until dias.size) {
+        if (dias[i] == dias[i - 1].plusDays(1)) {
+            actual++
+            if (actual > maxima) maxima = actual
+        } else {
+            actual = 1
+        }
+    }
+    return maxima
+}
+
+fun rachaActualDias(
+    historial: List<Listen>,
+    hoy: LocalDate = LocalDate.now(),
+    zona: ZoneId = ZoneId.systemDefault(),
+): Int {
+    val dias =
+        historial
+            .filter { it.ms > 0L }
+            .map { Instant.ofEpochMilli(it.time).atZone(zona).toLocalDate() }
+            .toSet()
+    var cursor =
+        when {
+            hoy in dias -> hoy
+            hoy.minusDays(1) in dias -> hoy.minusDays(1)
+            else -> return 0
+        }
+    var conteo = 0
+    while (cursor in dias) {
+        conteo++
+        cursor = cursor.minusDays(1)
+    }
+    return conteo
+}
+
+fun calcularLogros(
+    personas: Collection<Personal>,
+    historial: List<Listen>,
+    zona: ZoneId = ZoneId.systemDefault(),
+): List<Logro> {
+    val reproducciones = personas.sumOf { it.plays }
+    val favoritas = personas.count { it.favorite }
+    val horas = (personas.sumOf { it.listened } / 3_600_000L).toInt()
+    val racha = rachaMaximaDias(historial, zona)
+    return listOf(
+        Logro("Primera escucha", "Reproduce 1 canción", reproducciones, 1),
+        Logro("En ritmo", "100 reproducciones totales", reproducciones, 100),
+        Logro("Incansable", "500 reproducciones totales", reproducciones, 500),
+        Logro("Constancia", "3 días seguidos escuchando", racha, 3),
+        Logro("Semana musical", "7 días seguidos escuchando", racha, 7),
+        Logro("Hábito de oro", "30 días seguidos escuchando", racha, 30),
+        Logro("Coleccionista", "10 canciones favoritas", favoritas, 10),
+        Logro("Melómano", "10 horas de escucha", horas, 10),
+    )
+}

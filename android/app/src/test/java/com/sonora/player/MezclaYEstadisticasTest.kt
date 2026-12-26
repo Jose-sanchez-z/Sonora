@@ -1,6 +1,8 @@
 package com.sonora.player
 
 import com.sonora.player.data.*
+import java.time.LocalDate
+import java.time.ZoneOffset
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -37,5 +39,52 @@ class MezclaYEstadisticasTest {
         )
         assertEquals(listOf("1", "2"), canciones.conEtiqueta("GYM", personas).map { it.id })
         assertEquals(listOf("1"), canciones.conEtiqueta("noche", personas).map { it.id })
+    }
+
+    @Test
+    fun logrosYRachasSeCalculanCorrectamente() {
+        val zona = ZoneOffset.UTC
+        val base = LocalDate.of(2026, 12, 20)
+        fun escucha(diasDespues: Long, ms: Long = 10_000L): Listen =
+            Listen(
+                song = "1",
+                time = base.plusDays(diasDespues).atStartOfDay(zona).toInstant().toEpochMilli(),
+                ms = ms,
+            )
+        val historial =
+            listOf(
+                escucha(0),
+                escucha(0),
+                escucha(1),
+                escucha(2),
+                escucha(4),
+                escucha(5),
+                escucha(6),
+                escucha(7),
+                escucha(8),
+                escucha(9),
+                escucha(10),
+            )
+        assertEquals(7, rachaMaximaDias(historial, zona))
+        assertEquals(7, rachaActualDias(historial, base.plusDays(10), zona))
+        assertEquals(0, rachaActualDias(historial, base.plusDays(12), zona))
+
+        val personas =
+            List(10) { i ->
+                Personal(
+                    id = "$i",
+                    favorite = true,
+                    plays = 10,
+                    listened = 3_600_000L,
+                )
+            }
+        val logros = calcularLogros(personas, historial, zona).associateBy { it.titulo }
+        assertTrue(logros.getValue("Primera escucha").logrado)
+        assertTrue(logros.getValue("En ritmo").logrado)
+        assertFalse(logros.getValue("Incansable").logrado)
+        assertTrue(logros.getValue("Semana musical").logrado)
+        assertFalse(logros.getValue("Hábito de oro").logrado)
+        assertTrue(logros.getValue("Coleccionista").logrado)
+        assertTrue(logros.getValue("Melómano").logrado)
     }
 }

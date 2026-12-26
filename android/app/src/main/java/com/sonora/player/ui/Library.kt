@@ -34,6 +34,7 @@ import com.sonora.player.player.*
 import com.sonora.player.util.*
 import kotlin.math.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 
 @Composable
 fun Menu(a: Actions, s: Song, close: () -> Unit, edit: () -> Unit, add: () -> Unit) {
@@ -503,7 +504,10 @@ fun LibraryScreen(a: Actions, page: String) {
                             }
                         }
                     }
-                    if (page == "Mi Mix") MezclaEstadoAnimo(a, visible)
+                    if (page == "Mi Mix") {
+                        MezclaEstadoAnimo(a, visible)
+                        SeccionLogros(a)
+                    }
                     if (page == "Inicio") SongsHeader(a, rows, homeSort, selecting, homeQueue)
                     else Heading("Tu top")
                 }
@@ -727,6 +731,51 @@ private fun MezclaEstadoAnimo(a: Actions, visible: List<Song>) {
                 Icon(Icons.Rounded.Shuffle, null, tint = accent, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Label("$nombre · $cantidad", true, Color.White)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SeccionLogros(a: Actions) {
+    val historial by
+        remember { a.vm.db.history(0L).flowOn(Dispatchers.Default) }
+            .collectAsStateWithLifecycle(emptyList())
+    val logros =
+        remember(a.people, historial) { calcularLogros(a.people.values, historial) }
+    val conseguidos = logros.count { it.logrado }
+    val rachaHoy = remember(historial) { rachaActualDias(historial) }
+    Heading("Logros personales · $conseguidos/${logros.size}")
+    if (rachaHoy > 0) Label("Racha actual: $rachaHoy ${if (rachaHoy == 1) "día" else "días"}", true)
+    Spacer(Modifier.height(6.dp))
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        logros.forEach { logro ->
+            val progreso = (logro.actual.toFloat() / logro.meta.coerceAtLeast(1)).coerceIn(0f, 1f)
+            Row(
+                Modifier.fillMaxWidth()
+                    .clip(round)
+                    .background(if (logro.logrado) accent.copy(alpha = 0.16f) else panel)
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    if (logro.logrado) Icons.Rounded.CheckCircle else Icons.Rounded.Star,
+                    null,
+                    tint = if (logro.logrado) accent else muted,
+                    modifier = Modifier.size(24.dp),
+                )
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Label(logro.titulo, color = if (logro.logrado) Color.White else muted)
+                    Label(logro.detalle, true)
+                    Spacer(Modifier.height(6.dp))
+                    LinearProgressIndicator(
+                        progress = { progreso },
+                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                        color = if (logro.logrado) accent else muted,
+                        trackColor = Color.White.copy(alpha = 0.12f),
+                    )
+                }
+                Label("${logro.actual.coerceAtMost(logro.meta)}/${logro.meta}", true)
             }
         }
     }
