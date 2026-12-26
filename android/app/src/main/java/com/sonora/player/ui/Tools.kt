@@ -162,7 +162,9 @@ fun Settings(a: Actions) {
             }
         }
         Heading("Reproducción")
-        TextButton({ a.navigate("Ecualizador") }) { Text("Ecualizador, velocidad y transiciones") }
+        TextButton({ a.navigate("Ecualizador") }) {
+            Text("Ecualizador, velocidad, silencios y transiciones")
+        }
         Heading("Biblioteca")
         Maintenance(a)
         var minimum by rememberSaveable { mutableStateOf(a.prefs["minimum"] ?: "30") }
@@ -260,11 +262,23 @@ fun Equalizer(a: Actions) {
         Knob("Crossfade · 0 para gapless", value("fade"), 0f..12f) {
             app.set("fade", it.roundToInt())
         }
+        val saltarSilencios = a.prefs["skipSilence"] == "true"
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Label("Saltar silencios")
+                Label("Omite pausas largas sin sonido", true)
+            }
+            Switch(saltarSilencios, { app.set("skipSilence", it) })
+        }
         TextButton({
             for (k in listOf("speed", "pitch")) app.set(k, 1)
             app.set("bands", "0,0,0,0,0")
             app.set("preset", "Flat")
             app.set("gain", "Desactivado")
+            app.set("skipSilence", false)
             for (k in listOf("fade", "bass", "space")) app.set(k, 0)
         }) {
             Text("Restablecer")

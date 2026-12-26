@@ -442,6 +442,9 @@ class PlaybackService : MediaSessionService(), Player.Listener {
         val values = bands?.takeIf { it.size == 5 }?.toDoubleArray() ?: DoubleArray(5)
         eq.setBands(values)
         secondEq.setBands(values)
+        val saltarSilencios = options["skipSilence"] == "true"
+        main.skipSilenceEnabled = saltarSilencios
+        overlap?.skipSilenceEnabled = saltarSilencios
         main.playbackParameters =
             PlaybackParameters(
                 options["speed"]?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(.5f, 2f)
@@ -680,6 +683,7 @@ class PlaybackService : MediaSessionService(), Player.Listener {
                         setMediaItem(item)
                         volume = 0f
                         playbackParameters = main.playbackParameters
+                        skipSilenceEnabled = main.skipSilenceEnabled
                         prepare()
                         play()
                     }
