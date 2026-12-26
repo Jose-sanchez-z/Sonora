@@ -152,9 +152,30 @@ private fun textoVelocidad(valor: Float): String =
 @Composable
 fun PlayerScreen(a: Actions, s: Song) {
     val p = a.player ?: return
+    val haptic = LocalHapticFeedback.current
+    val accionesActuales by rememberUpdatedState(a)
+    val cancionActual by rememberUpdatedState(s)
     var timer by remember { mutableStateOf(false) }
     var minutes by remember { mutableStateOf(false) }
     var mostrarVelocidad by remember { mutableStateOf(false) }
+    var pulsoFavorita by remember { mutableIntStateOf(0) }
+    var corazonLleno by remember { mutableStateOf(true) }
+    val escalaCorazon = remember { Animatable(0f) }
+    val opacidadCorazon = remember { Animatable(0f) }
+    LaunchedEffect(pulsoFavorita) {
+        if (pulsoFavorita > 0) {
+            escalaCorazon.snapTo(0.6f)
+            opacidadCorazon.snapTo(1f)
+            launch {
+                escalaCorazon.animateTo(
+                    1.15f,
+                    spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                )
+            }
+            delay(300)
+            opacidadCorazon.animateTo(0f, tween(350))
+        }
+    }
     val velocidadActual =
         a.prefs["speed"]?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0.5f, 2f) ?: 1f
     val etiquetaVelocidad = textoVelocidad(velocidadActual)
@@ -162,7 +183,39 @@ fun PlayerScreen(a: Actions, s: Song) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Cover(s, Modifier.widthIn(max = 430.dp).fillMaxWidth(.94f).aspectRatio(1f).swipe(a, false))
+        Box(
+            Modifier.widthIn(max = 430.dp)
+                .fillMaxWidth(.94f)
+                .aspectRatio(1f)
+                .swipe(a, false)
+                .pointerInput(s.id) {
+                    detectTapGestures(
+                        onDoubleTap = {
+                            val siguiente = !accionesActuales.personal(cancionActual).favorite
+                            accionesActuales.fav(cancionActual)
+                            corazonLleno = siguiente
+                            pulsoFavorita++
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        }
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Cover(s, Modifier.fillMaxSize())
+            if (opacidadCorazon.value > 0f) {
+                Icon(
+                    if (corazonLleno) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier =
+                        Modifier.size(96.dp).graphicsLayer {
+                            scaleX = escalaCorazon.value
+                            scaleY = escalaCorazon.value
+                            alpha = opacidadCorazon.value
+                        },
+                )
+            }
+        }
         Row(
             Modifier.fillMaxWidth().padding(top = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
