@@ -2,6 +2,37 @@ package com.sonora.player.data
 
 import com.sonora.player.domain.matchesFolder
 
+fun Personal.etiquetasLista(): List<String> =
+    moods
+        .split(',')
+        .map(String::trim)
+        .filter(String::isNotBlank)
+        .distinctBy { it.lowercase() }
+
+fun List<Song>.contarEtiquetas(people: Map<String, Personal>): List<Pair<String, Int>> {
+    val nombres = mutableMapOf<String, String>()
+    val conteo = mutableMapOf<String, Int>()
+    for (cancion in this) {
+        val etiquetas = people[cancion.id]?.etiquetasLista().orEmpty()
+        for (etiqueta in etiquetas) {
+            val clave = etiqueta.lowercase()
+            nombres.putIfAbsent(clave, etiqueta)
+            conteo[clave] = (conteo[clave] ?: 0) + 1
+        }
+    }
+    return conteo.entries
+        .map { nombres.getValue(it.key) to it.value }
+        .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first.lowercase() })
+}
+
+fun List<Song>.conEtiqueta(etiqueta: String, people: Map<String, Personal>): List<Song> {
+    val objetivo = etiqueta.trim().lowercase()
+    if (objetivo.isEmpty()) return emptyList()
+    return filter { cancion ->
+        people[cancion.id]?.etiquetasLista()?.any { it.lowercase() == objetivo } == true
+    }
+}
+
 fun List<Song>.visibles(people: Map<String, Personal>, prefs: Map<String, String>): List<Song> {
     val minima = (prefs["minimum"]?.toIntOrNull() ?: 30) * 1000L
     val incluir = prefs["include"].orEmpty()

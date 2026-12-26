@@ -290,13 +290,7 @@ fun LibraryScreen(a: Actions, page: String) {
                 "Carpetas" -> visible.groupingBy { it.folder }.eachCount()
                 "Álbumes" -> visible.groupingBy { it.album }.eachCount()
                 "Artistas" -> visible.groupingBy { it.artist }.eachCount()
-                "Etiquetas" ->
-                    visible
-                        .flatMap { a.personal(it).moods.split(',') }
-                        .map(String::trim)
-                        .filter(String::isNotBlank)
-                        .groupingBy { it }
-                        .eachCount()
+                "Etiquetas" -> visible.contarEtiquetas(a.people).toMap()
                 else -> emptyMap()
             }.toSortedMap()
         }
@@ -348,8 +342,7 @@ fun LibraryScreen(a: Actions, page: String) {
                 "Carpetas" -> ordered.filter { it.folder == detail }
                 "Álbumes" -> ordered.filter { it.album == detail }
                 "Artistas" -> ordered.filter { it.artist == detail }
-                "Etiquetas" ->
-                    ordered.filter { detail in a.personal(it).moods.split(',').map(String::trim) }
+                "Etiquetas" -> ordered.conEtiqueta(detail, a.people)
                 "Duplicados" ->
                     if (exact != null) ordered.filter { it.id in exact!! }
                     else
@@ -510,6 +503,7 @@ fun LibraryScreen(a: Actions, page: String) {
                             }
                         }
                     }
+                    if (page == "Mi Mix") MezclaEstadoAnimo(a, visible)
                     if (page == "Inicio") SongsHeader(a, rows, homeSort, selecting, homeQueue)
                     else Heading("Tu top")
                 }
@@ -525,7 +519,9 @@ fun LibraryScreen(a: Actions, page: String) {
                     }
                 }
             if (
-                !selecting && rows.isNotEmpty() && type in listOf("Álbumes", "Artistas", "Carpetas")
+                !selecting &&
+                    rows.isNotEmpty() &&
+                    type in listOf("Álbumes", "Artistas", "Carpetas", "Etiquetas")
             )
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -696,6 +692,44 @@ fun LibraryScreen(a: Actions, page: String) {
                 }
             },
         )
+}
+
+@Composable
+private fun MezclaEstadoAnimo(a: Actions, visible: List<Song>) {
+    val etiquetas = remember(visible, a.people) { visible.contarEtiquetas(a.people) }
+    Heading("Mezcla por estado de ánimo")
+    if (etiquetas.isEmpty()) {
+        Text(
+            "Añade etiquetas desde el menú de una canción (Gym, Camino, Noche…) para crear mezclas.",
+            color = muted,
+            fontSize = 13.sp,
+        )
+        return
+    }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        etiquetas.forEach { (nombre, cantidad) ->
+            Row(
+                Modifier.clip(round)
+                    .background(panel)
+                    .clickable {
+                        val canciones = visible.conEtiqueta(nombre, a.people)
+                        if (canciones.isNotEmpty()) {
+                            a.player?.start(canciones, 0, "Etiquetas · $nombre", random = true)
+                            a.navigate("Reproductor")
+                        }
+                    }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.Shuffle, null, tint = accent, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Label("$nombre · $cantidad", true, Color.White)
+            }
+        }
+    }
 }
 
 @Composable
