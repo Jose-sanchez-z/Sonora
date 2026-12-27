@@ -222,44 +222,125 @@ private fun Knob(
     )
 }
 
+private val perfilesEq =
+    linkedMapOf(
+        "audifonos" to "Audífonos",
+        "parlante" to "Parlante",
+        "carro" to "Carro",
+    )
+
 @Composable
 fun Equalizer(a: Actions) {
     val app = a.app
-    val values =
-        a.prefs["bands"]
+    val perfilActivo =
+        a.player?.eqProfile?.collectAsState(initial = "parlante")?.value ?: "parlante"
+    val perfiles by
+        remember(a.vm) { a.vm.db.eqDevices() }.collectAsState(initial = emptyList())
+    var seleccionado by rememberSaveable { mutableStateOf("") }
+    val actual = seleccionado.ifBlank { perfilActivo }
+    val esGeneral = actual !in perfilesEq
+    val fila = perfiles.firstOrNull { it.device == actual }
+    var borrador by remember(actual) { mutableStateOf(fila) }
+    LaunchedEffect(fila) { borrador = fila }
+    val perfil = borrador
+    val valores =
+        (if (esGeneral) a.prefs["bands"] else perfil?.bands ?: a.prefs["bands"])
             ?.split(',')
             ?.map { it.toFloatOrNull()?.takeIf(Float::isFinite) ?: 0f }
             ?.takeIf { it.size == 5 } ?: List(5) { 0f }
+    val presetActual =
+        if (esGeneral) a.prefs["preset"] ?: "Flat" else perfil?.preset ?: "Flat"
+    fun valorGlobal(k: String, default: Float = 0f) =
+        a.prefs[k]?.toFloatOrNull()?.takeIf(Float::isFinite) ?: default
+    val graves =
+        if (esGeneral) valorGlobal("bass")
+        else (perfil?.bass ?: valorGlobal("bass").roundToInt()).toFloat()
+    val espacial =
+        if (esGeneral) valorGlobal("space")
+        else (perfil?.space ?: valorGlobal("space").roundToInt()).toFloat()
+    fun guardarPerfil(transform: (DeviceEq) -> DeviceEq) {
+        val base =
+            perfil
+                ?: DeviceEq(
+                    device = actual,
+                    preset = a.prefs["preset"] ?: "Flat",
+                    bands =
+                        a.prefs["bands"]?.takeIf { b -> b.split(',').size == 5 }
+                            ?: "0,0,0,0,0",
+                    bass = valorGlobal("bass").roundToInt().coerceIn(0, 1000),
+                    space = valorGlobal("space").roundToInt().coerceIn(0, 1000),
+                )
+        val siguiente = transform(base)
+        borrador = siguiente
+        a.vm.task { a.vm.db.saveEqDevice(siguiente) }
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 30.dp)) {
-        Chips(presets.keys.toList() + "Personalizado", a.prefs["preset"] ?: "Flat") { name ->
-            app.set("preset", name)
-            app.set("bands", presets[name]?.joinToString(",") ?: a.prefs["custom"] ?: "0,0,0,0,0")
+        Heading("Ecualizador por dispositivo")
+        val nombres = perfilesEq.values.toList() + "General"
+        val nombreSeleccionado =
+            perfilesEq[actual] ?: if (esGeneral) "General" else perfilesEq.values.first()
+        Chips(nombres, nombreSeleccionado) { nombre ->
+            seleccionado = perfilesEq.entries.firstOrNull { it.value == nombre }?.key ?: "general"
         }
-        Heading("Frecuencias")
-        values.forEachIndexed { i, v ->
-            Knob(listOf("60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "14 kHz")[i], v, -12f..12f) { value
-                ->
-                val next = values.toMutableList().apply { set(i, value) }.joinToString(",")
-                app.set("bands", next)
-                app.set("custom", next)
-                app.set("preset", "Personalizado")
+        Label(
+            "Perfil activo según la salida de audio: ${perfilesEq[perfilActivo] ?: "Parlante"}",
+            true,
+            accent,
+        )
+        if (!esGeneral) {
+            if (perfil == null)
+                Label("Sin perfil guardado: usa los ajustes generales", true)
+            else
+                TextButton({
+                    borrador = null
+                    a.vm.task { a.vm.db.clearEqDevice(actual) }
+                }) {
+                    Text("Usar ajustes generales en ${perfilesEq[actual]}", color = accent)
+                }
+        }
+        Chips(presets.keys.toList() + "Personalizado", presetActual) { name ->
+            val nextBands =
+                presets[name]?.joinToString(",") ?: a.prefs["custom"] ?: "0,0,0,0,0"
+            if (esGeneral) {
+                app.set("preset", name)
+                app.set("bands", nextBands)
+            } else {
+                guardarPerfil { it.copy(preset = name, bands = nextBands) }
             }
         }
-        fun value(k: String, default: Float = 0f) =
-            a.prefs[k]?.toFloatOrNull()?.takeIf(Float::isFinite) ?: default
+        Heading("Frecuencias")
+        valores.forEachIndexed { i, v ->
+            Knob(listOf("60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "14 kHz")[i], v, -12f..12f) { value
+                ->
+                val next = valores.toMutableList().apply { set(i, value) }.joinToString(",")
+                if (esGeneral) {
+                    app.set("bands", next)
+                    app.set("custom", next)
+                    app.set("preset", "Personalizado")
+                } else {
+                    guardarPerfil { it.copy(bands = next, preset = "Personalizado") }
+                }
+            }
+        }
         if (a.player?.hasBass == true)
-            Knob("Graves", value("bass"), 0f..1000f) { app.set("bass", it.toInt()) }
+            Knob("Graves", graves, 0f..1000f) { value ->
+                if (esGeneral) app.set("bass", value.toInt())
+                else guardarPerfil { it.copy(bass = value.roundToInt().coerceIn(0, 1000)) }
+            }
         if (a.player?.hasSpace == true)
-            Knob("Espacialidad", value("space"), 0f..1000f) { app.set("space", it.toInt()) }
+            Knob("Espacialidad", espacial, 0f..1000f) { value ->
+                if (esGeneral) app.set("space", value.toInt())
+                else guardarPerfil { it.copy(space = value.roundToInt().coerceIn(0, 1000)) }
+            }
         Heading("Velocidad y tono")
-        Knob("Velocidad", value("speed", 1f), .5f..2f) { app.set("speed", it) }
-        Knob("Tono", value("pitch", 1f), .5f..2f) { app.set("pitch", it) }
+        Knob("Velocidad", valorGlobal("speed", 1f), .5f..2f) { app.set("speed", it) }
+        Knob("Tono", valorGlobal("pitch", 1f), .5f..2f) { app.set("pitch", it) }
         Heading("ReplayGain")
         Chips(listOf("Desactivado", "Pista", "Álbum", "Suave"), a.prefs["gain"] ?: "Desactivado") {
             app.set("gain", it)
         }
         Heading("Transición")
-        Knob("Crossfade · 0 para gapless", value("fade"), 0f..12f) {
+        Knob("Crossfade · 0 para gapless", valorGlobal("fade"), 0f..12f) {
             app.set("fade", it.roundToInt())
         }
         val saltarSilencios = a.prefs["skipSilence"] == "true"
@@ -275,11 +356,14 @@ fun Equalizer(a: Actions) {
         }
         TextButton({
             for (k in listOf("speed", "pitch")) app.set(k, 1)
-            app.set("bands", "0,0,0,0,0")
             app.set("preset", "Flat")
             app.set("gain", "Desactivado")
             app.set("skipSilence", false)
             for (k in listOf("fade", "bass", "space")) app.set(k, 0)
+            if (esGeneral) app.set("bands", "0,0,0,0,0")
+            else guardarPerfil {
+                it.copy(preset = "Flat", bands = "0,0,0,0,0", bass = 0, space = 0)
+            }
         }) {
             Text("Restablecer")
         }

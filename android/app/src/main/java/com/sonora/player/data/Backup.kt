@@ -36,9 +36,14 @@ fun List<Song>.matchLine(raw: String): Song? {
 suspend fun Sonora.backup(state: SessionState): String {
     val tracks = JSONArray()
     val people = db.people().first().associateBy { it.id }
+    val marksBySong = db.allBookmarks().groupBy { it.songId }
     for (s in db.catalog()) {
         val p = people[s.id] ?: Personal(s.id)
         val lyric = db.lyrics(s.id)
+        val marks = JSONArray()
+        marksBySong[s.id].orEmpty().forEach { mark ->
+            marks.put(JSONArray(listOf(mark.position, mark.label, mark.created)))
+        }
         tracks.put(
             JSONObject()
                 .put("id", s.id)
@@ -55,6 +60,10 @@ suspend fun Sonora.backup(state: SessionState): String {
                 .put("plays", p.plays)
                 .put("last", p.last)
                 .put("lastPosition", p.lastPosition)
+                .put("velocidad", p.velocidad)
+                .put("trimStart", p.trimStart)
+                .put("trimEnd", p.trimEnd)
+                .put("bookmarks", marks)
                 .put("listened", p.listened)
                 .put("lyric", lyric?.body)
                 .put("edited", lyric?.edited)
@@ -73,12 +82,24 @@ suspend fun Sonora.backup(state: SessionState): String {
     db.smartCovers().forEach { smartCovers.put(it.id, Base64.getEncoder().encodeToString(it.jpeg)) }
     val history = JSONArray()
     db.history(0).first().forEach { history.put(JSONArray(listOf(it.song, it.time, it.ms))) }
+    val eqDevices = JSONArray()
+    db.eqDeviceList().forEach { eq ->
+        eqDevices.put(
+            JSONObject()
+                .put("device", eq.device)
+                .put("preset", eq.preset)
+                .put("bands", eq.bands)
+                .put("bass", eq.bass)
+                .put("space", eq.space)
+        )
+    }
     return JSONObject()
         .put("version", 2)
         .put("tracks", tracks)
         .put("lists", lists)
         .put("smartCovers", smartCovers)
         .put("history", history)
+        .put("eqDevices", eqDevices)
         .put(
             "settings",
             JSONObject(
@@ -100,6 +121,8 @@ data class Restore(
     val missing: Int,
     val covers: Map<Int, ByteArray> = emptyMap(),
     val smartCovers: List<SmartCover> = emptyList(),
+    val bookmarks: List<Bookmark> = emptyList(),
+    val eqDevices: List<DeviceEq> = emptyList(),
 )
 
 private fun decodeCover(cover: String): ByteArray? {
@@ -135,6 +158,7 @@ fun preview(text: String, songs: List<Song>, name: String): Restore {
     val rows = j.getJSONArray("tracks")
     val mapping = mutableMapOf<String, String>()
     val people = mutableListOf<Pair<Personal, Lyrics?>>()
+    val bookmarks = mutableListOf<Bookmark>()
     for (i in 0 until rows.length()) {
         val t = rows.getJSONObject(i)
         val old = t.getString("id")
@@ -154,6 +178,13 @@ fun preview(text: String, songs: List<Song>, name: String): Restore {
                 }
                 ?: continue
         mapping[old] = song.id
+        val maxMs = song.duration.coerceAtLeast(0)
+        val trimStart = t.optLong("trimStart").coerceIn(0L, maxMs)
+        val rawTrimEnd = t.optLong("trimEnd")
+        val trimEnd =
+            if (rawTrimEnd > trimStart) {
+                if (maxMs > 0) rawTrimEnd.coerceAtMost(maxMs) else rawTrimEnd
+            } else 0L
         val person =
             Personal(
                 song.id,
@@ -166,12 +197,31 @@ fun preview(text: String, songs: List<Song>, name: String): Restore {
                 t.optLong("last"),
                 t.optJSONObject("edits")?.toString() ?: t.optString("legacy"),
                 t.optLong("lastPosition").coerceAtLeast(0),
+                t.optDouble("velocidad", 0.0)
+                    .toFloat()
+                    .takeIf { it.isFinite() && it in 0f..2f } ?: 0f,
+                trimStart,
+                trimEnd,
             )
         people +=
             person to
                 if (t.has("lyric"))
                     Lyrics(song.id, t.getString("lyric"), t.optBoolean("edited", true))
                 else null
+        val marks = t.optJSONArray("bookmarks")
+        if (marks != null) {
+            for (m in 0 until marks.length()) {
+                val row = marks.optJSONArray(m) ?: continue
+                val rawPosition = row.optLong(0).coerceAtLeast(0)
+                bookmarks +=
+                    Bookmark(
+                        songId = song.id,
+                        position = if (maxMs > 0) rawPosition.coerceAtMost(maxMs) else rawPosition,
+                        label = row.optString(1),
+                        created = row.optLong(2).coerceAtLeast(0),
+                    )
+            }
+        }
     }
     val lists = j.getJSONArray("lists")
     val covers = mutableMapOf<Int, ByteArray>()
@@ -216,6 +266,27 @@ fun preview(text: String, songs: List<Song>, name: String): Restore {
                 s.copy(entries = items, index = items.indexOfFirst { it.key == s.current?.key })
             }
         else null
+    val eqJson = j.optJSONArray("eqDevices") ?: JSONArray()
+    val eqDevices =
+        (0 until eqJson.length()).mapNotNull { i ->
+            val e = eqJson.optJSONObject(i) ?: return@mapNotNull null
+            val device = e.optString("device")
+            if (device !in setOf("audifonos", "parlante", "carro")) return@mapNotNull null
+            val bands =
+                e.optString("bands")
+                    .split(',')
+                    .mapNotNull { it.toDoubleOrNull()?.takeIf(Double::isFinite) }
+                    .takeIf { it.size == 5 }
+                    ?.joinToString(",") { it.coerceIn(-12.0, 12.0).toString() }
+                    ?: "0,0,0,0,0"
+            DeviceEq(
+                device = device,
+                preset = e.optString("preset", "Flat").ifBlank { "Flat" }.take(40),
+                bands = bands,
+                bass = e.optInt("bass").coerceIn(0, 1000),
+                space = e.optInt("space").coerceIn(0, 1000),
+            )
+        }
     return Restore(
         people,
         imported,
@@ -225,6 +296,8 @@ fun preview(text: String, songs: List<Song>, name: String): Restore {
         rows.length() - mapping.size,
         covers,
         smartCovers,
+        bookmarks,
+        eqDevices,
     )
 }
 
@@ -237,6 +310,8 @@ suspend fun Sonora.applyRestore(plan: Restore) {
             l?.let { db.save(it) }
             db.song(p.id)?.let { db.refresh(it) }
         }
+        plan.bookmarks.forEach { db.saveBookmark(it) }
+        plan.eqDevices.forEach { db.saveEqDevice(it) }
         for ((i, list) in plan.lists.withIndex()) {
             var name = list.name
             var n = 2

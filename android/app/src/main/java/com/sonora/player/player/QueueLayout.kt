@@ -1,7 +1,9 @@
 package com.sonora.player.player
 
 import com.sonora.player.domain.Entry
+import com.sonora.player.domain.PlayStat
 import com.sonora.player.domain.priorityEnd
+import com.sonora.player.domain.smartShuffle
 import kotlin.random.Random
 
 // Logical positions are the rows shown in Compose. Media3 keeps its sources in timeline order.
@@ -22,14 +24,30 @@ internal class QueueLayout(
 
     fun sourceIndex(row: Int) = permutation?.get(row) ?: row
 
-    fun toggle(active: Int, enabled: Boolean, random: Random = Random.Default): QueueLayout {
+    fun toggle(
+        active: Int,
+        enabled: Boolean,
+        random: Random = Random.Default,
+        stats: Map<String, PlayStat> = emptyMap(),
+        now: Long = System.currentTimeMillis(),
+    ): QueueLayout {
         if (active !in entries.indices) return this
         val start = entries.priorityEnd(active)
         if (entries.size - start < 2) return this
         val next = entries.toMutableList()
         val future = next.subList(start, next.size)
         if (enabled) {
-            future.shuffle(random)
+            val ordered =
+                smartShuffle(
+                    future.toList(),
+                    { it.song },
+                    stats,
+                    now,
+                    random,
+                    avoidFirst = entries[active].song,
+                )
+            future.clear()
+            future.addAll(ordered)
             if (future.first() == entries[start]) {
                 java.util.Collections.swap(future, 0, random.nextInt(1, future.size))
             }

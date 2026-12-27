@@ -5,9 +5,15 @@ package com.sonora.player.player
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Virtualizer
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock.elapsedRealtime
+import android.view.KeyEvent
 import androidx.media3.common.*
 import androidx.media3.exoplayer.*
 import androidx.media3.exoplayer.audio.*
@@ -48,12 +54,20 @@ class PlaybackService : MediaSessionService(), Player.Listener {
     private var persist: Job? = null
     private var shuffling: Job? = null
     private val positions = mutableMapOf<String, Long>()
+    private val velocidades = mutableMapOf<String, Float>()
+    private val personas = mutableMapOf<String, Personal>()
+    private val perfilesEq = mutableMapOf<String, DeviceEq>()
     private var songs = emptyMap<String, Song>()
     private var queue = QueueLayout(emptyList())
+    private var audioManager: AudioManager? = null
+    private var audioCallback: AudioDeviceCallback? = null
+    private var listo = false
+    private var despertarPendiente = false
     private val list
         get() = queue.entries
 
     val state = MutableStateFlow(SessionState())
+    val eqProfile = MutableStateFlow("parlante")
     private val index
         get() = queue.logicalIndex(main.currentMediaItem?.mediaId)
 
@@ -82,6 +96,22 @@ class PlaybackService : MediaSessionService(), Player.Listener {
         main.setAudioAttributes(AudioAttributes.DEFAULT, true)
         main.setHandleAudioBecomingNoisy(true)
         main.setWakeMode(C.WAKE_MODE_LOCAL)
+        audioManager = getSystemService(AudioManager::class.java)
+        val deviceCallback =
+            object : AudioDeviceCallback() {
+                override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+                    actualizarPerfilAudio()
+                }
+
+                override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+                    actualizarPerfilAudio()
+                }
+            }
+        audioCallback = deviceCallback
+        runCatching {
+            audioManager?.registerAudioDeviceCallback(deviceCallback, Handler(Looper.getMainLooper()))
+        }
+        actualizarPerfilAudio()
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider(this).apply {
                 setSmallIcon(com.sonora.player.R.drawable.ic_stat_sonora)
@@ -126,13 +156,52 @@ class PlaybackService : MediaSessionService(), Player.Listener {
         main.addListener(this)
         scope.launch {
             app.db.people().first().forEach {
+                personas[it.id] = it
                 if (it.lastPosition > 0) positions[it.id] = it.lastPosition
+                if (it.velocidad in 0.5f..2f) velocidades[it.id] = it.velocidad
             }
             val saved = app.db.snapshot()?.let { runCatching { decode(it) }.getOrNull() }
             songs = app.db.songs().first().associateBy { it.id }
             if (saved != null && readable()) restore(saved)
             app.playback.value = this@PlaybackService
+            listo = true
+            if (despertarPendiente) {
+                despertarPendiente = false
+                val cancion = songs[current?.song]
+                if (current != null) {
+                    if (
+                        main.playbackState == Player.STATE_ENDED ||
+                            main.playbackState == Player.STATE_IDLE
+                    ) {
+                        val start = if (cancion != null) inicioRecorte(cancion) else 0L
+                        val itemIndex = main.currentMediaItemIndex
+                        if (itemIndex >= 0) main.seekTo(itemIndex, start)
+                        else main.seekTo(start)
+                    }
+                    if (main.playbackState == Player.STATE_IDLE) main.prepare()
+                    main.play()
+                }
+            }
             launch { app.settings.collect { configure() } }
+            launch {
+                app.db.people().collect { lista ->
+                    personas.clear()
+                    velocidades.clear()
+                    lista.forEach { persona ->
+                        personas[persona.id] = persona
+                        if (persona.velocidad in 0.5f..2f) velocidades[persona.id] = persona.velocidad
+                    }
+                    ajustarRecorteActual()
+                    aplicarVelocidadYTono()
+                }
+            }
+            launch {
+                app.db.eqDevices().collect { lista ->
+                    perfilesEq.clear()
+                    lista.forEach { perfilesEq[it.device] = it }
+                    configure()
+                }
+            }
             launch {
                 app.db.songs().collect { updated ->
                     val old = songs
@@ -161,8 +230,47 @@ class PlaybackService : MediaSessionService(), Player.Listener {
         }
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
-        session.takeIf { controllerInfo.isTrusted || controllerInfo.packageName == packageName }
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
+        val pkg = controllerInfo.packageName
+        return session.takeIf {
+            controllerInfo.isTrusted ||
+                pkg == packageName ||
+                pkg == "android.media.session.MediaController" ||
+                pkg == "androidx.media3.session.MediaSessionService"
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == Intent.ACTION_MEDIA_BUTTON) {
+            val event = intent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
+            val reanuda =
+                event != null &&
+                    (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) &&
+                    event.keyCode in
+                        setOf(
+                            KeyEvent.KEYCODE_MEDIA_PLAY,
+                            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                            KeyEvent.KEYCODE_HEADSETHOOK,
+                        )
+            if (reanuda) {
+                if (!listo || current == null) despertarPendiente = true
+                else {
+                    val song = songs[current?.song]
+                    val (start, end) = song?.let(::recorte) ?: (0L to Long.MAX_VALUE)
+                    val pausadoAlFinal =
+                        song != null &&
+                            end > start &&
+                            !main.isPlaying &&
+                            main.currentPosition >= end - 50
+                    if (main.playbackState == Player.STATE_ENDED || pausadoAlFinal) {
+                        val itemIndex = main.currentMediaItemIndex
+                        if (itemIndex >= 0) main.seekTo(itemIndex, start) else main.seekTo(start)
+                    }
+                }
+            }
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
 
     fun restore(saved: SessionState) {
         main.pause()
@@ -173,10 +281,12 @@ class PlaybackService : MediaSessionService(), Player.Listener {
         applyLayout(QueueLayout(filtered))
         state.value = saved.copy(entries = filtered)
         main.repeatMode = saved.repeat
+        val song = list.getOrNull(i)?.song?.let { songs[it] }
+        val position = if (i < 0) 0L else if (song != null) posicionAjustada(song, saved.position) else saved.position
         main.setMediaItems(
             list.map { songs.getValue(it.song).item(it) },
             i.coerceAtLeast(0),
-            if (i < 0) 0 else saved.position,
+            position,
         )
         main.prepare()
         publish(true)
@@ -204,16 +314,52 @@ class PlaybackService : MediaSessionService(), Player.Listener {
 
     private fun savePosition(id: String?, ms: Long) {
         val song = songs[id] ?: return
-        if (song.duration <= 600000) return
-        val value = if (ms >= song.duration - 1000) 0L else ms.coerceAtLeast(0)
+        if (song.duration <= AUDIO_LARGO_MS) return
+        val end = finRecorte(song)
+        val value = if (ms >= end - 1000) 0L else ms.coerceAtLeast(0)
         if (positions[song.id] == value) return
         positions[song.id] = value
         app.scope.launch { app.change(song.id) { it.copy(lastPosition = value) } }
     }
 
-    private fun resumeAt(song: Song): Long =
-        if (song.duration > 600000) positions[song.id]?.takeIf { it in 1 until song.duration } ?: 0
-        else 0
+    private fun recorte(song: Song): Pair<Long, Long> {
+        val max = if (song.duration > 0) song.duration else Long.MAX_VALUE
+        val person = personas[song.id]
+        val start = (person?.trimStart ?: 0L).coerceIn(0L, max)
+        val rawEnd = person?.trimEnd ?: 0L
+        val end = if (rawEnd > start) rawEnd.coerceAtMost(max) else max
+        return start to end
+    }
+
+    private fun inicioRecorte(song: Song) = recorte(song).first
+
+    private fun finRecorte(song: Song) = recorte(song).second
+
+    private fun posicionAjustada(song: Song, ms: Long): Long {
+        val (start, end) = recorte(song)
+        if (ms < start) return start
+        if (ms >= end) return start
+        return ms
+    }
+
+    private fun resumeAt(song: Song): Long {
+        val (start, end) = recorte(song)
+        if (song.duration > AUDIO_LARGO_MS) {
+            val saved = positions[song.id]
+            if (saved != null && saved > 0 && saved < end) return saved.coerceAtLeast(start)
+        }
+        return start
+    }
+
+    private fun ajustarRecorteActual() {
+        val song = songs[current?.song] ?: return
+        val (start, end) = recorte(song)
+        val pos = main.currentPosition
+        if (pos < start || pos >= end) {
+            val target = if (end <= start) start else pos.coerceIn(start, end - 1)
+            main.seekTo(target)
+        }
+    }
 
     fun resumeSession() {
         scope.launch {
@@ -226,12 +372,23 @@ class PlaybackService : MediaSessionService(), Player.Listener {
         }
     }
 
+    private fun estadisticas(): Map<String, PlayStat> =
+        personas.mapValues { (_, p) -> PlayStat(p.plays, p.listened, p.last) }
+
     fun start(rows: List<Song>, at: Int, source: String, random: Boolean = false) {
         if (at !in rows.indices) return
         savePosition(current?.song, main.currentPosition)
         clearOverlap()
         songs = songs + rows.associateBy { it.id }
-        val indices = if (random) rows.indices.shuffled() else rows.indices.toList()
+        val indices =
+            if (random)
+                smartShuffle(
+                    rows.indices.toList(),
+                    { rows[it].id },
+                    estadisticas(),
+                    System.currentTimeMillis(),
+                )
+            else rows.indices.toList()
         val start = if (random) 0 else at
         applyLayout(QueueLayout(indices.map { i -> Entry(rows[i].id, source, i) }))
         state.value = SessionState(shuffle = random)
@@ -350,7 +507,12 @@ class PlaybackService : MediaSessionService(), Player.Listener {
         val enabled = !state.value.shuffle
         shuffling =
             scope.launch {
-                val next = withContext(Dispatchers.Default) { before.toggle(active, enabled) }
+                val stats = estadisticas()
+                val now = System.currentTimeMillis()
+                val next =
+                    withContext(Dispatchers.Default) {
+                        before.toggle(active, enabled, stats = stats, now = now)
+                    }
                 // Never apply a stale permutation after a skip, drag or new playlist.
                 if (before !== queue || active != index || list.size != main.mediaItemCount)
                     return@launch
@@ -371,14 +533,21 @@ class PlaybackService : MediaSessionService(), Player.Listener {
 
     fun jump(i: Int) {
         if (i in list.indices) {
-            main.seekTo(queue.sourceIndex(i), 0)
+            val song = songs[list[i].song]
+            main.seekTo(queue.sourceIndex(i), if (song != null) resumeAt(song) else 0L)
             main.play()
         }
     }
 
     fun seek(ms: Long) {
         clearOverlap()
-        main.seekTo(ms.coerceAtLeast(0))
+        val song = songs[current?.song]
+        val target =
+            if (song != null) {
+                val (start, end) = recorte(song)
+                if (end <= start) start else ms.coerceIn(start, end)
+            } else ms.coerceAtLeast(0)
+        main.seekTo(target)
     }
 
     fun skip(delta: Int) {
@@ -390,7 +559,19 @@ class PlaybackService : MediaSessionService(), Player.Listener {
         clearOverlap()
         val pause = main.isPlaying
         if (!pause) {
-            if (main.playbackState == Player.STATE_ENDED) main.seekTo(0, 0)
+            val song = songs[current?.song]
+            if (song != null) {
+                val (start, end) = recorte(song)
+                if (end > start && main.currentPosition >= end - 50) {
+                    val itemIndex = main.currentMediaItemIndex
+                    if (itemIndex >= 0) main.seekTo(itemIndex, start) else main.seekTo(start)
+                }
+            }
+            if (main.playbackState == Player.STATE_ENDED) {
+                val start = if (song != null) inicioRecorte(song) else 0L
+                val itemIndex = main.currentMediaItemIndex
+                if (itemIndex >= 0) main.seekTo(itemIndex, start) else main.seekTo(start)
+            }
             if (main.playbackState == Player.STATE_IDLE) main.prepare()
             main.volume = 0f
             main.play()
@@ -434,9 +615,30 @@ class PlaybackService : MediaSessionService(), Player.Listener {
             )
     }
 
+    private fun velocidadEfectiva(song: Song?): Float {
+        val global =
+            options["speed"]?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(.5f, 2f) ?: 1f
+        if (song != null && song.duration > AUDIO_LARGO_MS) {
+            return velocidades[song.id]?.takeIf { it.isFinite() && it in 0.5f..2f } ?: global
+        }
+        return global
+    }
+
+    private fun aplicarVelocidadYTono() {
+        val cancion = songs[current?.song]
+        val parametros =
+            PlaybackParameters(
+                velocidadEfectiva(cancion),
+                options["pitch"]?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(.5f, 2f) ?: 1f,
+            )
+        main.playbackParameters = parametros
+        overlap?.playbackParameters = parametros
+    }
+
     private fun configure() {
+        val perfil = perfilesEq[eqProfile.value]
         val bands =
-            options["bands"]?.split(',')?.map {
+            (perfil?.bands ?: options["bands"])?.split(',')?.map {
                 it.toDoubleOrNull()?.takeIf { v -> v.isFinite() }?.coerceIn(-12.0, 12.0) ?: 0.0
             }
         val values = bands?.takeIf { it.size == 5 }?.toDoubleArray() ?: DoubleArray(5)
@@ -445,26 +647,90 @@ class PlaybackService : MediaSessionService(), Player.Listener {
         val saltarSilencios = options["skipSilence"] == "true"
         main.skipSilenceEnabled = saltarSilencios
         overlap?.skipSilenceEnabled = saltarSilencios
-        main.playbackParameters =
-            PlaybackParameters(
-                options["speed"]?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(.5f, 2f)
-                    ?: 1f,
-                options["pitch"]?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(.5f, 2f) ?: 1f,
-            )
-        fun strength(key: String) = (options[key]?.toIntOrNull() ?: 0).coerceIn(0, 1000).toShort()
+        aplicarVelocidadYTono()
+        fun strength(key: String): Int = (options[key]?.toIntOrNull() ?: 0).coerceIn(0, 1000)
+        val bassStrength = (perfil?.bass ?: strength("bass")).coerceIn(0, 1000).toShort()
+        val spaceStrength = (perfil?.space ?: strength("space")).coerceIn(0, 1000).toShort()
         runCatching {
             bass?.apply {
-                setStrength(strength("bass"))
-                enabled = strength("bass") > 0
+                setStrength(bassStrength)
+                enabled = bassStrength > 0
             }
         }
         runCatching {
             spatial?.apply {
-                setStrength(strength("space"))
-                enabled = strength("space") > 0
+                setStrength(spaceStrength)
+                enabled = spaceStrength > 0
             }
         }
         normalize()
+    }
+
+    private fun clasificarDispositivo(device: AudioDeviceInfo): String {
+        val nombre = runCatching { device.productName }.getOrNull()?.toString().orEmpty().lowercase()
+        if (
+            listOf("car", "auto", "coche", "vehic", "vehicle", "manos libres", "handsfree")
+                .any { nombre.contains(it) }
+        )
+            return "carro"
+        if (
+            listOf("headphone", "headset", "earbud", "buds", "airpods", "auricular", "audifono", "audífono", "in-ear")
+                .any { nombre.contains(it) }
+        )
+            return "audifonos"
+        if (
+            listOf("speaker", "parlante", "soundbar", "altavoz", "jbl", "flip", "charge", "party", "boom", "home")
+                .any { nombre.contains(it) }
+        )
+            return "parlante"
+        return when (device.type) {
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+            AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_USB_HEADSET -> "audifonos"
+            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
+            AudioDeviceInfo.TYPE_BUILTIN_EARPIECE,
+            AudioDeviceInfo.TYPE_HDMI,
+            AudioDeviceInfo.TYPE_HDMI_ARC,
+            AudioDeviceInfo.TYPE_LINE_ANALOG,
+            AudioDeviceInfo.TYPE_LINE_DIGITAL,
+            AudioDeviceInfo.TYPE_USB_DEVICE,
+            AudioDeviceInfo.TYPE_USB_ACCESSORY,
+            AudioDeviceInfo.TYPE_AUX_LINE,
+            AudioDeviceInfo.TYPE_TELEPHONY,
+            AudioDeviceInfo.TYPE_IP -> "parlante"
+            else -> "parlante"
+        }
+    }
+
+    private fun esAltavozInterno(device: AudioDeviceInfo) =
+        device.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER ||
+            device.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE ||
+            device.type == AudioDeviceInfo.TYPE_TELEPHONY
+
+    private fun actualizarPerfilAudio() {
+        val manager = audioManager ?: return
+        val devices =
+            runCatching { manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }
+                .getOrDefault(emptyArray<AudioDeviceInfo>())
+        val carro = devices.firstOrNull { clasificarDispositivo(it) == "carro" }
+        val auriculares =
+            devices.firstOrNull {
+                !esAltavozInterno(it) && clasificarDispositivo(it) == "audifonos"
+            }
+        val externo = devices.firstOrNull { !esAltavozInterno(it) }
+        val elegido =
+            carro
+                ?: auriculares
+                ?: externo
+                ?: devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                ?: devices.firstOrNull()
+        val key = elegido?.let(::clasificarDispositivo) ?: "parlante"
+        if (eqProfile.value != key) {
+            eqProfile.value = key
+            configure()
+        }
     }
 
     val hasBass
@@ -563,12 +829,12 @@ class PlaybackService : MediaSessionService(), Player.Listener {
         val bridge = overlap
         if (
             bridge == null &&
-                main.currentPosition == 0L &&
                 (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
                     reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK)
         ) {
             songs[current?.song]?.let { song ->
-                resumeAt(song).takeIf { it > 0 }?.let { main.seekTo(it) }
+                val initial = resumeAt(song)
+                if (initial > 0 && main.currentPosition < initial) main.seekTo(initial)
             }
         }
         if (
@@ -579,6 +845,7 @@ class PlaybackService : MediaSessionService(), Player.Listener {
             main.seekTo(bridge.currentPosition)
         clearOverlap()
         state.value = state.value.copy(a = null, b = null)
+        aplicarVelocidadYTono()
         publish(true)
         normalize()
         artwork()
@@ -640,11 +907,54 @@ class PlaybackService : MediaSessionService(), Player.Listener {
 
     private fun tick() {
         val now = elapsedRealtime()
-        val remaining = main.duration - main.currentPosition
         val s = state.value
+        val cancion = songs[current?.song]
+        val fin = cancion?.let(::finRecorte) ?: Long.MAX_VALUE
+        val duracion =
+            main.duration.takeIf { it > 0 }
+                ?: cancion?.duration?.takeIf { it > 0 }
+                ?: fin
+        val endMs = minOf(duracion, fin)
+        val posicion = main.currentPosition
+        val remaining = endMs - posicion
         if (sleepAt > 0 && now >= sleepAt) {
             main.pause()
             sleep(0)
+        }
+        if (cancion != null && main.isPlaying) {
+            val (start, end) = recorte(cancion)
+            if (fin < duracion && posicion >= end) {
+                if (main.repeatMode == Player.REPEAT_MODE_ONE) {
+                    main.seekTo(start)
+                } else {
+                    val next = main.nextMediaItemIndex
+                    if (next >= 0) {
+                        val item = main.getMediaItemAt(next)
+                        val bridge = overlap
+                        val nextSong = item.localConfiguration?.tag as? Song
+                        val initial =
+                            if (
+                                bridge != null &&
+                                    bridge.currentMediaItem?.mediaId == item.mediaId
+                            )
+                                bridge.currentPosition
+                            else if (nextSong != null) resumeAt(nextSong) else 0L
+                        main.seekTo(next, initial)
+                    } else {
+                        main.pause()
+                        main.seekTo(end)
+                        if (sleepEnd || sleepQueue) sleep(0)
+                        publish(true)
+                    }
+                }
+                lastTick = elapsedRealtime()
+                return
+            }
+            if (posicion < start) {
+                main.seekTo(start)
+                lastTick = elapsedRealtime()
+                return
+            }
         }
         if (
             (sleepEnd || (sleepQueue && !main.hasNextMediaItem())) &&
@@ -678,9 +988,12 @@ class PlaybackService : MediaSessionService(), Player.Listener {
             val item = main.getMediaItemAt(next)
             if (overlap?.currentMediaItem?.mediaId != item.mediaId) {
                 clearOverlap()
+                val nextSong = item.localConfiguration?.tag as? Song
+                val initial = if (nextSong != null) resumeAt(nextSong) else 0L
                 overlap =
                     player(secondEq).apply {
                         setMediaItem(item)
+                        if (initial > 0) seekTo(initial)
                         volume = 0f
                         playbackParameters = main.playbackParameters
                         skipSilenceEnabled = main.skipSilenceEnabled
@@ -705,6 +1018,10 @@ class PlaybackService : MediaSessionService(), Player.Listener {
         app.playback.compareAndSet(this, null)
         scope.cancel()
         main.removeListener(this)
+        audioCallback?.let { callback ->
+            runCatching { audioManager?.unregisterAudioDeviceCallback(callback) }
+        }
+        audioCallback = null
         clearOverlap()
         bass?.release()
         spatial?.release()

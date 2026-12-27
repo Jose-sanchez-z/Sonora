@@ -21,9 +21,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -111,6 +112,90 @@ private fun Progress(a: Actions, s: Song) {
 }
 
 @Composable
+private fun PlayerProgress(a: Actions, s: Song, drag: Float?, setDrag: (Float?) -> Unit) {
+    val samples by
+        produceState<ByteArray?>(null, s.id, s.generation) {
+            value =
+                withContext(Dispatchers.Default) {
+                    runCatching { a.app.waveform(s) }.getOrNull()
+                }
+        }
+    val length = s.duration.coerceAtLeast(1).toFloat()
+    val bars = samples
+    if (bars == null || bars.isEmpty()) {
+        Slider(
+            drag ?: a.position.toFloat().coerceIn(0f, length),
+            setDrag,
+            valueRange = 0f..length,
+            onValueChangeFinished = {
+                drag?.let { a.player?.seek(it.toLong()) }
+                setDrag(null)
+            },
+        )
+        return
+    }
+    val current = drag ?: a.position.toFloat().coerceIn(0f, length)
+    val progress = (current / length).coerceIn(0f, 1f)
+    val player = a.player
+    val accentColor = accent
+    val mutedColor = muted
+    Canvas(
+        Modifier.fillMaxWidth()
+            .height(58.dp)
+            .padding(vertical = 8.dp)
+            .pointerInput(s.id, s.duration) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    fun at(x: Float): Float =
+                        ((x / size.width).coerceIn(0f, 1f) * length)
+                    var target = at(down.position.x)
+                    setDrag(target)
+                    val slop =
+                        awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ ->
+                            change.consume()
+                            target = at(change.position.x)
+                            setDrag(target)
+                        }
+                    if (slop != null) {
+                        horizontalDrag(slop.id) { change ->
+                            change.consume()
+                            target = at(change.position.x)
+                            setDrag(target)
+                        }
+                    }
+                    setDrag(null)
+                    player?.seek(target.toLong())
+                }
+            }
+    ) {
+        val count = bars.size
+        val step = size.width / count.coerceAtLeast(1)
+        val barWidth = (step * .55f).coerceAtLeast(1.5f)
+        val centerY = size.height / 2f
+        for (i in 0 until count) {
+            val value = (bars[i].toInt() and 0xff) / 127f
+            val h = (size.height * (.12f + .88f * value)).coerceAtLeast(2f)
+            val x = (i + .5f) * step
+            val played = (i + .5f) / count <= progress
+            drawLine(
+                color = if (played) accentColor else mutedColor.copy(alpha = .5f),
+                start = Offset(x, centerY - h / 2f),
+                end = Offset(x, centerY + h / 2f),
+                strokeWidth = barWidth,
+                cap = StrokeCap.Round,
+            )
+        }
+        val marker = progress * size.width
+        drawLine(
+            color = accentColor,
+            start = Offset(marker, 0f),
+            end = Offset(marker, size.height),
+            strokeWidth = 2.dp.toPx(),
+        )
+    }
+}
+
+@Composable
 private fun Controls(a: Actions) {
     val p = a.player ?: return
     Row(
@@ -177,8 +262,11 @@ fun PlayerScreen(a: Actions, s: Song) {
             opacidadCorazon.animateTo(0f, tween(350))
         }
     }
-    val velocidadActual =
+    val esAudioLargo = s.duration > AUDIO_LARGO_MS
+    val velocidadGlobal =
         a.prefs["speed"]?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0.5f, 2f) ?: 1f
+    val velocidadPropia = a.personal(s).velocidad.takeIf { it.isFinite() && it in 0.5f..2f }
+    val velocidadActual = if (esAudioLargo) velocidadPropia ?: velocidadGlobal else velocidadGlobal
     val etiquetaVelocidad = textoVelocidad(velocidadActual)
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
@@ -257,16 +345,7 @@ fun PlayerScreen(a: Actions, s: Song) {
             }
         }
         var drag by remember(s.id) { mutableStateOf<Float?>(null) }
-        val length = s.duration.coerceAtLeast(1).toFloat()
-        Slider(
-            drag ?: a.position.toFloat().coerceIn(0f, length),
-            { drag = it },
-            valueRange = 0f..length,
-            onValueChangeFinished = {
-                drag?.let { p.seek(it.toLong()) }
-                drag = null
-            },
-        )
+        PlayerProgress(a, s, drag) { drag = it }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Label((drag?.toLong() ?: a.position).clock(), true)
             Label(s.duration.clock(), true)
@@ -343,13 +422,115 @@ fun PlayerScreen(a: Actions, s: Song) {
             }
         }
         if (mostrarVelocidad) {
-            val opciones = velocidadesRapidas.map(::textoVelocidad)
+            val opciones =
+                velocidadesRapidas.map(::textoVelocidad) +
+                    if (esAudioLargo && velocidadPropia != null) listOf("Global") else emptyList()
             Chips(opciones, etiquetaVelocidad) { elegida ->
-                val valor = elegida.removeSuffix("x").toFloatOrNull() ?: 1f
-                a.app.set("speed", valor)
+                if (elegida == "Global") {
+                    a.vm.update(s.id) { it.copy(velocidad = 0f) }
+                } else {
+                    val valor = elegida.removeSuffix("x").toFloatOrNull() ?: 1f
+                    if (esAudioLargo) a.vm.update(s.id) { it.copy(velocidad = valor) }
+                    else a.app.set("speed", valor)
+                }
                 mostrarVelocidad = false
             }
+            if (esAudioLargo) {
+                Label(
+                    if (velocidadPropia != null) "Velocidad guardada para este audio"
+                    else "Se recordará para este audio largo",
+                    true,
+                )
+            }
             Spacer(Modifier.height(8.dp))
+        }
+        val personaActual = a.personal(s)
+        val duracionSegura = s.duration.coerceAtLeast(0)
+        val recorteInicio = personaActual.trimStart.coerceIn(0L, duracionSegura)
+        val recorteFin =
+            personaActual.trimEnd
+                .takeIf { it > recorteInicio }
+                ?.let { if (duracionSegura > 0) it.coerceAtMost(duracionSegura) else it }
+                ?: 0L
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton({
+                val pos = a.position.coerceIn(0L, duracionSegura)
+                a.vm.update(s.id) { actual ->
+                    val fin = actual.trimEnd.takeIf { it > pos } ?: 0L
+                    actual.copy(trimStart = pos, trimEnd = fin)
+                }
+            }) {
+                Text("Inicio aquí")
+            }
+            TextButton({
+                val inicio = recorteInicio
+                val pos =
+                    if (duracionSegura > inicio)
+                        a.position.coerceIn(inicio + 1, duracionSegura)
+                    else inicio
+                a.vm.update(s.id) { it.copy(trimEnd = pos) }
+            }) {
+                Text("Final aquí")
+            }
+            if (recorteInicio > 0 || recorteFin > 0)
+                TextButton({ a.vm.update(s.id) { it.copy(trimStart = 0, trimEnd = 0) } }) {
+                    Text("Quitar recorte", color = accent)
+                }
+        }
+        if (recorteInicio > 0 || recorteFin > 0) {
+            val finVisible = recorteFin.takeIf { it > 0 } ?: s.duration
+            Label("Recorte · ${recorteInicio.clock()} – ${finVisible.clock()}", true, accent)
+        }
+        if (esAudioLargo) {
+            val marcas by
+                remember(s.id) { a.vm.db.bookmarks(s.id) }.collectAsState(initial = emptyList())
+            var marcarEn by remember(s.id) { mutableStateOf<Long?>(null) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Heading("Marcas")
+                Spacer(Modifier.width(10.dp))
+                TextButton({ marcarEn = a.position.coerceIn(0L, duracionSegura) }) {
+                    Text("Añadir en ${a.position.clock()}")
+                }
+            }
+            marcas.forEach { marca ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton({ p.seek(marca.position) }, Modifier.weight(1f)) {
+                        Text(
+                            "${marca.position.clock()} · ${marca.label.ifBlank { "Marca" }}",
+                            color = Color.White,
+                        )
+                    }
+                    TextButton({
+                        a.vm.task { a.vm.db.removeBookmark(s.id, marca.position) }
+                    }) {
+                        Text("Quitar", color = muted)
+                    }
+                }
+            }
+            if (marcas.isEmpty()) Label("Sin marcas todavía", true)
+            marcarEn?.let { posicion ->
+                Prompt(
+                    "Nombre de la marca",
+                    "Marca en ${posicion.clock()}",
+                    { label ->
+                        a.vm.task {
+                            a.vm.db.saveBookmark(
+                                Bookmark(
+                                    songId = s.id,
+                                    position = posicion,
+                                    label = label,
+                                    created = System.currentTimeMillis(),
+                                )
+                            )
+                        }
+                        marcarEn = null
+                    },
+                ) { marcarEn = null }
+            }
         }
         val lines by
             produceState(emptyList<Line>(), s.id) {

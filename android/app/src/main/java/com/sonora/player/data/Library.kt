@@ -24,6 +24,8 @@ data class Song(
     val available: Boolean = true,
 )
 
+const val AUDIO_LARGO_MS = 600_000L
+
 @Entity
 data class Personal(
     @PrimaryKey val id: String,
@@ -36,6 +38,42 @@ data class Personal(
     val last: Long = 0,
     val legacy: String = "",
     @ColumnInfo(defaultValue = "0") val lastPosition: Long = 0,
+    @ColumnInfo(defaultValue = "0") val velocidad: Float = 0f,
+    @ColumnInfo(defaultValue = "0") val trimStart: Long = 0,
+    @ColumnInfo(defaultValue = "0") val trimEnd: Long = 0,
+)
+
+@Entity(primaryKeys = ["songId", "position"])
+data class Bookmark(
+    val songId: String,
+    val position: Long,
+    val label: String = "",
+    val created: Long = 0,
+)
+
+@Entity
+data class Waveform(
+    @PrimaryKey val songId: String,
+    val generation: Long,
+    val samples: ByteArray,
+) {
+    override fun equals(other: Any?): Boolean =
+        other is Waveform &&
+            songId == other.songId &&
+            generation == other.generation &&
+            samples.contentEquals(other.samples)
+
+    override fun hashCode(): Int =
+        (songId.hashCode() * 31 + generation.hashCode()) * 31 + samples.contentHashCode()
+}
+
+@Entity
+data class DeviceEq(
+    @PrimaryKey val device: String,
+    @ColumnInfo(defaultValue = "Flat") val preset: String = "Flat",
+    @ColumnInfo(defaultValue = "0,0,0,0,0") val bands: String = "0,0,0,0,0",
+    @ColumnInfo(defaultValue = "0") val bass: Int = 0,
+    @ColumnInfo(defaultValue = "0") val space: Int = 0,
 )
 
 @Entity(primaryKeys = ["batchId", "songId"])
@@ -145,6 +183,38 @@ interface Library {
 
     @Upsert suspend fun save(value: Personal)
 
+    @Query("SELECT * FROM Bookmark WHERE songId=:songId ORDER BY position")
+    fun bookmarks(songId: String): Flow<List<Bookmark>>
+
+    @Query("SELECT * FROM Bookmark ORDER BY songId, position")
+    suspend fun allBookmarks(): List<Bookmark>
+
+    @Upsert suspend fun saveBookmark(bookmark: Bookmark)
+
+    @Query("DELETE FROM Bookmark WHERE songId=:songId AND position=:position")
+    suspend fun removeBookmark(songId: String, position: Long)
+
+    @Query("DELETE FROM Bookmark WHERE songId=:songId")
+    suspend fun clearBookmarks(songId: String)
+
+    @Query("SELECT * FROM Waveform WHERE songId=:songId")
+    suspend fun waveform(songId: String): Waveform?
+
+    @Upsert suspend fun saveWaveform(waveform: Waveform)
+
+    @Query("DELETE FROM Waveform WHERE songId=:songId") suspend fun clearWaveform(songId: String)
+
+    @Query("SELECT * FROM DeviceEq") fun eqDevices(): Flow<List<DeviceEq>>
+
+    @Query("SELECT * FROM DeviceEq") suspend fun eqDeviceList(): List<DeviceEq>
+
+    @Query("SELECT * FROM DeviceEq WHERE device=:device")
+    suspend fun eqDevice(device: String): DeviceEq?
+
+    @Upsert suspend fun saveEqDevice(value: DeviceEq)
+
+    @Query("DELETE FROM DeviceEq WHERE device=:device") suspend fun clearEqDevice(device: String)
+
     @Query("SELECT * FROM Lyrics WHERE id=:id") suspend fun lyrics(id: String): Lyrics?
 
     @Query("SELECT id FROM Lyrics WHERE body != ''") fun withLyrics(): Flow<List<String>>
@@ -231,6 +301,9 @@ interface Library {
             Song::class,
             RenameHistory::class,
             Personal::class,
+            Bookmark::class,
+            Waveform::class,
+            DeviceEq::class,
             Lyrics::class,
             Playlist::class,
             PlaylistCover::class,
@@ -240,12 +313,14 @@ interface Library {
             Listen::class,
             SearchIndex::class,
         ],
-    version = 4,
+    version = 6,
     autoMigrations =
         [
             AutoMigration(from = 1, to = 2),
             AutoMigration(from = 2, to = 3),
             AutoMigration(from = 3, to = 4),
+            AutoMigration(from = 4, to = 5),
+            AutoMigration(from = 5, to = 6),
         ],
 )
 abstract class Store : RoomDatabase() {
