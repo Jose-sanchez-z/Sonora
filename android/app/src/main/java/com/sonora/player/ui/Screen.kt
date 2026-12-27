@@ -527,6 +527,10 @@ fun SonoraScreen(vm: MusicModel) {
                         pagina == "Editar archivo" ->
                             byId[editor]?.let { Editor(a, it) } ?: Text("Archivo no disponible")
                         pagina == "Ecualizador" -> Equalizer(a)
+                        pagina == "Botones del reproductor" -> PlayerButtonsScreen(a)
+                        pagina == "Despertador" -> AlarmScreen(a)
+                        pagina == "Control por voz" -> VoiceScreen(a)
+                        pagina == "Modo carro" -> CarModeScreen(a)
                         pagina == "Cola" -> QueueScreen(a, byId)
                         pagina == "Reproductor" -> {
                             when {

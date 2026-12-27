@@ -22,9 +22,15 @@ data class Edit(
     val recover: Boolean = false,
     val batchId: String? = null,
     val undo: RenameHistory? = null,
+    val coverBytes: ByteArray? = null,
+    val coverMime: String? = null,
 ) {
     val rewrite
-        get() = recover || cover != null || before.copy(name = after.name) != after
+        get() =
+            recover ||
+                cover != null ||
+                coverBytes != null ||
+                before.copy(name = after.name) != after
 }
 
 fun InputStream.digest(): String = use {
@@ -63,25 +69,43 @@ private fun Sonora.prepare(file: File, edit: Edit) {
         else if (tags[key]?.firstOrNull() != value) tags[key] = arrayOf(value)
     }
     check(TagLib.savePropertyMap(file.fd(true), tags)) { "No se pudieron escribir las etiquetas" }
+    fun frontCover(bytes: ByteArray, mime: String): Array<Picture> {
+        require(mime == "image/jpeg" || mime == "image/png") { "Usa una imagen JPEG o PNG" }
+        require(bytes.size in 1..8_000_000) { "La imagen debe ocupar menos de 8 MB" }
+        val other = original.pictures.filter { it.pictureType != "Front Cover" }
+        return arrayOf(Picture(bytes, "", "Front Cover", mime), *other.toTypedArray())
+    }
     val expected =
-        edit.cover?.let { uri ->
-            val mime = contentResolver.getType(uri)
-            require(mime == "image/jpeg" || mime == "image/png") { "Usa una imagen JPEG o PNG" }
-            val bytes =
-                checkNotNull(contentResolver.openInputStream(uri)).use { input ->
-                    val out = ByteArrayOutputStream()
-                    val buffer = ByteArray(8192)
-                    while (out.size() <= 8_000_000) {
-                        val n = input.read(buffer)
-                        if (n < 0) break
-                        out.write(buffer, 0, n)
-                    }
-                    out.toByteArray()
+        when {
+            edit.coverBytes != null -> {
+                val bytes = edit.coverBytes
+                val mime =
+                    edit.coverMime
+                        ?: CoverSearch.detectImageMime(bytes)
+                        ?: error("Usa una imagen JPEG o PNG")
+                frontCover(bytes, mime)
+            }
+            edit.cover != null -> {
+                val uri = edit.cover!!
+                val mime = contentResolver.getType(uri)
+                require(mime == "image/jpeg" || mime == "image/png") {
+                    "Usa una imagen JPEG o PNG"
                 }
-            require(bytes.size in 1..8_000_000) { "La imagen debe ocupar menos de 8 MB" }
-            val other = original.pictures.filter { it.pictureType != "Front Cover" }
-            arrayOf(Picture(bytes, "", "Front Cover", mime), *other.toTypedArray())
-        } ?: original.pictures
+                val bytes =
+                    checkNotNull(contentResolver.openInputStream(uri)).use { input ->
+                        val out = ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        while (out.size() <= 8_000_000) {
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            out.write(buffer, 0, n)
+                        }
+                        out.toByteArray()
+                    }
+                frontCover(bytes, mime)
+            }
+            else -> original.pictures
+        }
     // Work only on the staged copy. Never rename or overwrite the source if art is lost.
     if (expected.isNotEmpty() && !expected.contentEquals(TagLib.getPictures(file.fd()))) {
         check(
@@ -246,7 +270,8 @@ suspend fun Sonora.commit(edit: Edit, busy: (String) -> Boolean): String =
                         generation = result.generation,
                         size = result.size,
                     )
-            if (!edit.recover && edit.cover == null) reuseCover(old, confirmed)
+            if (!edit.recover && edit.cover == null && edit.coverBytes == null)
+                reuseCover(old, confirmed)
             store.withTransaction {
                 db.refresh(confirmed)
                 edit.batchId?.let {

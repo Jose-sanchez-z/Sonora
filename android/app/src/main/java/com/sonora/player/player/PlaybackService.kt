@@ -19,6 +19,9 @@ import androidx.media3.exoplayer.*
 import androidx.media3.exoplayer.audio.*
 import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
 import androidx.media3.session.*
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
 import com.sonora.player.*
 import com.sonora.player.data.*
 import com.sonora.player.domain.*
@@ -29,12 +32,17 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-class PlaybackService : MediaSessionService(), Player.Listener {
+class PlaybackService : MediaLibraryService(), Player.Listener {
+    companion object {
+        const val ACTION_ALARM = "com.sonora.player.action.ALARM"
+        const val EXTRA_ALARM_RAMP = "alarm_ramp_seconds"
+    }
+
     private val app
         get() = application as Sonora
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private lateinit var session: MediaSession
+    private lateinit var session: MediaLibrarySession
     private lateinit var main: ExoPlayer
     private val eq = PlaybackAudioProcessor()
     private val secondEq = PlaybackAudioProcessor()
@@ -63,6 +71,10 @@ class PlaybackService : MediaSessionService(), Player.Listener {
     private var audioCallback: AudioDeviceCallback? = null
     private var listo = false
     private var despertarPendiente = false
+    private var alarmActive = false
+    private var alarmStart = 0L
+    private var alarmRampMs = 60_000L
+    private var alarmPendingSeconds = -1
     private val list
         get() = queue.entries
 
@@ -120,7 +132,7 @@ class PlaybackService : MediaSessionService(), Player.Listener {
         // Compose and the widget read the queue directly from state. Keep the in-app
         // controllers from serializing a second copy of a large timeline over Binder.
         val callback =
-            object : MediaSession.Callback {
+            object : MediaLibraryService.MediaLibrarySession.Callback {
                 override fun onConnect(
                     session: MediaSession,
                     controller: MediaSession.ControllerInfo,
@@ -137,6 +149,234 @@ class PlaybackService : MediaSessionService(), Player.Listener {
                         commands,
                     )
                 }
+
+                private fun <T : Any> libraryFuture(
+                    block: suspend () -> LibraryResult<T>,
+                ): ListenableFuture<LibraryResult<T>> {
+                    val future = SettableFuture.create<LibraryResult<T>>()
+                    scope.launch {
+                        try {
+                            future.set(block())
+                        } catch (e: CancellationException) {
+                            future.setException(e)
+                        } catch (_: Exception) {
+                            future.set(
+                                LibraryResult.ofError<T>(SessionError.ERROR_UNKNOWN)
+                            )
+                        }
+                    }
+                    return future
+                }
+
+                private suspend fun autoData():
+                    Triple<List<Song>, List<Playlist>, Map<String, Personal>> =
+                    Triple(
+                        app.db.catalog(),
+                        app.db.playlists().first(),
+                        app.db.people().first().associateBy { it.id },
+                    )
+
+                override fun onGetLibraryRoot(
+                    session: MediaLibrarySession,
+                    browser: MediaSession.ControllerInfo,
+                    params: MediaLibraryService.LibraryParams?,
+                ): ListenableFuture<LibraryResult<MediaItem>> =
+                    libraryFuture { LibraryResult.ofItem(AutoLibrary.root(), params) }
+
+                override fun onGetItem(
+                    session: MediaLibrarySession,
+                    browser: MediaSession.ControllerInfo,
+                    mediaId: String,
+                ): ListenableFuture<LibraryResult<MediaItem>> =
+                    libraryFuture {
+                        val (songs, playlists, people) = autoData()
+                        val item = AutoLibrary.item(mediaId, songs, playlists, people)
+                        if (item != null) LibraryResult.ofItem(item, null)
+                        else LibraryResult.ofError<MediaItem>(SessionError.ERROR_BAD_VALUE)
+                    }
+
+                override fun onGetChildren(
+                    session: MediaLibrarySession,
+                    browser: MediaSession.ControllerInfo,
+                    parentId: String,
+                    page: Int,
+                    pageSize: Int,
+                    params: MediaLibraryService.LibraryParams?,
+                ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
+                    libraryFuture {
+                        val (songs, playlists, people) = autoData()
+                        val all = AutoLibrary.children(parentId, songs, playlists, people)
+                        val start = page.coerceAtLeast(0)
+                        val end =
+                            if (pageSize > 0) (start + pageSize).coerceAtMost(all.size)
+                            else all.size
+                        val slice =
+                            if (start >= all.size) emptyList() else all.subList(start, end)
+                        LibraryResult.ofItemList(ImmutableList.copyOf(slice), params)
+                    }
+
+                override fun onSearch(
+                    session: MediaLibrarySession,
+                    browser: MediaSession.ControllerInfo,
+                    query: String,
+                    params: MediaLibraryService.LibraryParams?,
+                ): ListenableFuture<LibraryResult<Void>> =
+                    libraryFuture {
+                        val songs = app.db.catalog()
+                        val results = AutoLibrary.search(songs, query)
+                        session.notifySearchResultChanged(
+                            browser,
+                            query,
+                            results.size,
+                            params,
+                        )
+                        LibraryResult.ofVoid(params)
+                    }
+
+                override fun onGetSearchResult(
+                    session: MediaLibrarySession,
+                    browser: MediaSession.ControllerInfo,
+                    query: String,
+                    page: Int,
+                    pageSize: Int,
+                    params: MediaLibraryService.LibraryParams?,
+                ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
+                    libraryFuture {
+                        val all = AutoLibrary.search(app.db.catalog(), query)
+                        val start = page.coerceAtLeast(0)
+                        val end =
+                            if (pageSize > 0) (start + pageSize).coerceAtMost(all.size)
+                            else all.size
+                        val slice =
+                            if (start >= all.size) emptyList() else all.subList(start, end)
+                        LibraryResult.ofItemList(ImmutableList.copyOf(slice), params)
+                    }
+
+                private suspend fun resolveAutoSongs(items: List<MediaItem>): List<Song> =
+                    items.mapNotNull { item ->
+                        val id =
+                            AutoLibrary.songId(item.mediaId)
+                                ?: item.mediaId.takeIf { songs.containsKey(it) }
+                                ?: return@mapNotNull null
+                        songs[id] ?: app.db.song(id)
+                    }
+
+                override fun onSetMediaItems(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                    mediaItems: List<MediaItem>,
+                    startIndex: Int,
+                    startPositionMs: Long,
+                ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+                    val future =
+                        SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+                    scope.launch {
+                        try {
+                            val rows = resolveAutoSongs(mediaItems)
+                            if (rows.isEmpty()) {
+                                future.set(
+                                    MediaSession.MediaItemsWithStartPosition(
+                                        emptyList(),
+                                        0,
+                                        0L,
+                                    )
+                                )
+                                return@launch
+                            }
+                            songs = songs + rows.associateBy { it.id }
+                            val entries =
+                                rows.mapIndexed { i, s -> Entry(s.id, "Android Auto", i) }
+                            applyLayout(QueueLayout(entries))
+                            state.value = SessionState(shuffle = false)
+                            val resolved =
+                                rows.mapIndexed { i, s -> s.item(entries[i]) }
+                            val index =
+                                if (startIndex in resolved.indices) startIndex else 0
+                            future.set(
+                                MediaSession.MediaItemsWithStartPosition(
+                                    resolved,
+                                    index,
+                                    startPositionMs.coerceAtLeast(0L),
+                                )
+                            )
+                        } catch (t: Throwable) {
+                            future.setException(t)
+                        }
+                    }
+                    return future
+                }
+
+                override fun onAddMediaItems(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                    mediaItems: List<MediaItem>,
+                ): ListenableFuture<List<MediaItem>> {
+                    val future = SettableFuture.create<List<MediaItem>>()
+                    scope.launch {
+                        try {
+                            val rows = resolveAutoSongs(mediaItems)
+                            if (rows.isEmpty()) {
+                                future.set(emptyList())
+                                return@launch
+                            }
+                            songs = songs + rows.associateBy { it.id }
+                            val base = list.size
+                            val additions =
+                                rows.mapIndexed { i, s ->
+                                    Entry(s.id, "Android Auto", base + i)
+                                }
+                            val entries = list + additions
+                            val timeline = queue.sources + additions.map { it.key }
+                            applyLayout(QueueLayout(entries, timeline))
+                            state.value = state.value.copy(entries = queue.entries)
+                            future.set(
+                                rows.mapIndexed { i, s -> s.item(additions[i]) }
+                            )
+                        } catch (t: Throwable) {
+                            future.setException(t)
+                        }
+                    }
+                    return future
+                }
+
+                override fun onPlaybackResumption(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+                    val future =
+                        SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+                    scope.launch {
+                        try {
+                            val restored =
+                                list.mapNotNull { entry ->
+                                    songs[entry.song]?.let { song -> song to entry }
+                                }
+                            if (restored.isEmpty()) {
+                                future.set(
+                                    MediaSession.MediaItemsWithStartPosition(
+                                        emptyList(),
+                                        0,
+                                        0L,
+                                    )
+                                )
+                                return@launch
+                            }
+                            val resolved =
+                                restored.map { (song, entry) -> song.item(entry) }
+                            val index = index.coerceIn(0, resolved.lastIndex)
+                            future.set(
+                                MediaSession.MediaItemsWithStartPosition(
+                                    resolved,
+                                    index,
+                                    state.value.position.coerceAtLeast(0L),
+                                )
+                            )
+                        } catch (t: Throwable) {
+                            future.setException(t)
+                        }
+                    }
+                    return future
+                }
             }
         // Resolve the current song from the live session, even if the track changes before the tap.
         val openPlayer =
@@ -149,8 +389,7 @@ class PlaybackService : MediaSessionService(), Player.Listener {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
         session =
-            MediaSession.Builder(this, main)
-                .setCallback(callback)
+            MediaLibrarySession.Builder(this, main, callback)
                 .setSessionActivity(openPlayer)
                 .build()
         main.addListener(this)
@@ -165,6 +404,11 @@ class PlaybackService : MediaSessionService(), Player.Listener {
             if (saved != null && readable()) restore(saved)
             app.playback.value = this@PlaybackService
             listo = true
+            if (alarmPendingSeconds > 0) {
+                val seconds = alarmPendingSeconds
+                alarmPendingSeconds = -1
+                startAlarm(seconds)
+            }
             if (despertarPendiente) {
                 despertarPendiente = false
                 val cancion = songs[current?.song]
@@ -230,17 +474,27 @@ class PlaybackService : MediaSessionService(), Player.Listener {
         }
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
         val pkg = controllerInfo.packageName
-        return session.takeIf {
-            controllerInfo.isTrusted ||
-                pkg == packageName ||
-                pkg == "android.media.session.MediaController" ||
-                pkg == "androidx.media3.session.MediaSessionService"
-        }
+        val allowedPackages =
+            setOf(
+                packageName,
+                "android.media.session.MediaController",
+                "androidx.media3.session.MediaSessionService",
+                "androidx.media3.session.MediaLibraryService",
+                "com.google.android.projection.gearhead",
+                "com.google.android.projection.gearhead.legacy",
+                "com.google.android.gms",
+                "com.android.systemui",
+            )
+        return session.takeIf { controllerInfo.isTrusted || pkg in allowedPackages }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_ALARM) {
+            val ramp = intent.getIntExtra(EXTRA_ALARM_RAMP, 60).coerceIn(5, 600)
+            if (!listo) alarmPendingSeconds = ramp else startAlarm(ramp)
+        }
         if (intent?.action == Intent.ACTION_MEDIA_BUTTON) {
             val event = intent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
             val reanuda =
@@ -554,10 +808,38 @@ class PlaybackService : MediaSessionService(), Player.Listener {
         if (delta > 0) main.seekToNext() else main.seekToPreviousMediaItem()
     }
 
+    private fun startAlarm(seconds: Int) {
+        val rampMs = seconds.coerceIn(5, 600) * 1000L
+        scope.launch {
+            if (!listo) {
+                alarmPendingSeconds = seconds
+                return@launch
+            }
+            val all = app.db.songs().first().filter { it.available }
+            val people = app.db.people().first().associateBy { it.id }
+            val favorites = all.filter { people[it.id]?.favorite == true }
+            val rows = favorites.ifEmpty { all }
+            if (rows.isEmpty()) {
+                app.messages.tryEmit("No hay música para el despertador")
+                return@launch
+            }
+            fade?.cancel()
+            sleep(0)
+            clearOverlap()
+            alarmStart = elapsedRealtime()
+            alarmRampMs = rampMs
+            start(rows, 0, "Despertador", random = true)
+            alarmActive = true
+            main.volume = 0f
+            app.messages.tryEmit("Despertador")
+        }
+    }
+
     fun toggle() {
         fade?.cancel()
         clearOverlap()
         val pause = main.isPlaying
+        if (pause && alarmActive) alarmActive = false
         if (!pause) {
             val song = songs[current?.song]
             if (song != null) {
@@ -770,7 +1052,7 @@ class PlaybackService : MediaSessionService(), Player.Listener {
                 mode == "Suave" || (db == null && mode in listOf("Pista", "Álbum")),
             )
             secondEq.setNormalization(0.0, mode == "Suave")
-            if (overlap == null && fade?.isActive != true) main.volume = gain
+            if (overlap == null && fade?.isActive != true && !alarmActive) main.volume = gain
         }
     }
 
@@ -859,6 +1141,7 @@ class PlaybackService : MediaSessionService(), Player.Listener {
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         if (!isPlaying) {
+            if (alarmActive) alarmActive = false
             flush()
             clearOverlap()
         }
@@ -979,6 +1262,7 @@ class PlaybackService : MediaSessionService(), Player.Listener {
             main.volume = gain * (sleepAt - now) / 5000f
         } else if (
             !sleepEnd &&
+                !alarmActive &&
                 s.b == null &&
                 next >= 0 &&
                 remaining in 1..length &&
@@ -1009,6 +1293,17 @@ class PlaybackService : MediaSessionService(), Player.Listener {
                     it.volume = t
                 }
         } else if (overlap != null) clearOverlap()
+        if (
+            alarmActive &&
+                main.isPlaying &&
+                fade?.isActive != true &&
+                overlap == null &&
+                sleepAt == 0L &&
+                !sleepEnd &&
+                s.b == null
+        ) {
+            main.volume = gain * gradualAlarmVolume(now - alarmStart, alarmRampMs)
+        }
         publish(now - lastPersist > 5000)
     }
 

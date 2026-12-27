@@ -696,3 +696,141 @@ public val Icons.Rounded.Timer: ImageVector
     }
 
 private var _timer: ImageVector? = null
+
+public val Icons.Rounded.Mic: ImageVector
+    get() {
+        if (_mic != null) {
+            return _mic!!
+        }
+        _mic =
+            materialIcon(name = "Rounded.Mic") {
+                materialPath {
+                    moveTo(12.0f, 14.0f)
+                    curveToRelative(1.66f, 0.0f, 3.0f, -1.34f, 3.0f, -3.0f)
+                    verticalLineTo(5.0f)
+                    curveToRelative(0.0f, -1.66f, -1.34f, -3.0f, -3.0f, -3.0f)
+                    reflectiveCurveToRelative(-3.0f, 1.34f, -3.0f, 3.0f)
+                    verticalLineToRelative(6.0f)
+                    curveToRelative(0.0f, 1.66f, 1.34f, 3.0f, 3.0f, 3.0f)
+                    close()
+                }
+                materialPath {
+                    moveTo(17.3f, 11.0f)
+                    curveToRelative(0.0f, 3.0f, -2.54f, 5.1f, -5.3f, 5.1f)
+                    reflectiveCurveToRelative(-5.3f, -2.1f, -5.3f, -5.1f)
+                    horizontalLineTo(5.0f)
+                    curveToRelative(0.0f, 3.41f, 2.72f, 6.23f, 6.0f, 6.72f)
+                    verticalLineTo(21.0f)
+                    horizontalLineToRelative(2.0f)
+                    verticalLineToRelative(-3.28f)
+                    curveToRelative(3.28f, -0.49f, 6.0f, -3.31f, 6.0f, -6.72f)
+                    horizontalLineToRelative(-1.7f)
+                    close()
+                }
+            }
+        return _mic!!
+    }
+
+private var _mic: ImageVector? = null
+
+public val Icons.Rounded.Alarm: ImageVector
+    get() {
+        if (_alarm != null) {
+            return _alarm!!
+        }
+        _alarm =
+            materialIcon(name = "Rounded.Alarm") {
+                materialPath {
+                    moveTo(22.0f, 5.72f)
+                    lineToRelative(-4.6f, -3.86f)
+                    lineToRelative(-1.29f, 1.53f)
+                    lineToRelative(4.6f, 3.86f)
+                    close()
+                }
+                materialPath {
+                    moveTo(7.88f, 3.39f)
+                    lineTo(6.6f, 1.86f)
+                    lineTo(2.0f, 5.71f)
+                    lineToRelative(1.29f, 1.53f)
+                    close()
+                }
+                materialPath {
+                    moveTo(12.5f, 8.0f)
+                    horizontalLineTo(11.0f)
+                    verticalLineToRelative(6.0f)
+                    lineToRelative(4.75f, 2.85f)
+                    lineToRelative(0.75f, -1.23f)
+                    lineToRelative(-4.0f, -2.37f)
+                    close()
+                }
+                materialPath {
+                    moveTo(12.0f, 4.0f)
+                    curveToRelative(-4.97f, 0.0f, -9.0f, 4.03f, -9.0f, 9.0f)
+                    reflectiveCurveToRelative(4.02f, 9.0f, 9.0f, 9.0f)
+                    curveToRelative(4.97f, 0.0f, 9.0f, -4.03f, 9.0f, -9.0f)
+                    reflectiveCurveToRelative(-4.03f, -9.0f, -9.0f, -9.0f)
+                    close()
+                    moveTo(12.0f, 20.0f)
+                    curveToRelative(-3.87f, 0.0f, -7.0f, -3.13f, -7.0f, -7.0f)
+                    reflectiveCurveToRelative(3.13f, -7.0f, 7.0f, -7.0f)
+                    reflectiveCurveToRelative(7.0f, 3.13f, 7.0f, 7.0f)
+                    reflectiveCurveToRelative(-3.13f, 7.0f, -7.0f, 7.0f)
+                    close()
+                }
+            }
+        return _alarm!!
+    }
+
+private var _alarm: ImageVector? = null
+
+public val Icons.Rounded.DirectionsCar: ImageVector
+    get() {
+        if (_directionsCar != null) {
+            return _directionsCar!!
+        }
+        _directionsCar =
+            materialIcon(name = "Rounded.DirectionsCar") {
+                materialPath {
+                    moveTo(18.92f, 6.01f)
+                    curveTo(18.72f, 5.42f, 18.16f, 5.0f, 17.5f, 5.0f)
+                    horizontalLineToRelative(-11.0f)
+                    curveToRelative(-0.66f, 0.0f, -1.21f, 0.42f, -1.42f, 1.01f)
+                    lineTo(3.0f, 12.0f)
+                    verticalLineToRelative(8.0f)
+                    curveToRelative(0.0f, 0.55f, 0.45f, 1.0f, 1.0f, 1.0f)
+                    horizontalLineToRelative(1.0f)
+                    curveToRelative(0.55f, 0.0f, 1.0f, -0.45f, 1.0f, -1.0f)
+                    verticalLineToRelative(-1.0f)
+                    horizontalLineToRelative(12.0f)
+                    verticalLineToRelative(1.0f)
+                    curveToRelative(0.0f, 0.55f, 0.45f, 1.0f, 1.0f, 1.0f)
+                    horizontalLineToRelative(1.0f)
+                    curveToRelative(0.55f, 0.0f, 1.0f, -0.45f, 1.0f, -1.0f)
+                    verticalLineToRelative(-8.0f)
+                    lineToRelative(-2.08f, -5.99f)
+                    close()
+                    moveTo(6.5f, 16.0f)
+                    curveToRelative(-0.83f, 0.0f, -1.5f, -0.67f, -1.5f, -1.5f)
+                    reflectiveCurveTo(5.67f, 13.0f, 6.5f, 13.0f)
+                    reflectiveCurveTo(8.0f, 13.67f, 8.0f, 14.5f)
+                    reflectiveCurveTo(7.33f, 16.0f, 6.5f, 16.0f)
+                    close()
+                    moveTo(17.5f, 16.0f)
+                    curveToRelative(-0.83f, 0.0f, -1.5f, -0.67f, -1.5f, -1.5f)
+                    reflectiveCurveToRelative(0.67f, -1.5f, 1.5f, -1.5f)
+                    reflectiveCurveToRelative(1.5f, 0.67f, 1.5f, 1.5f)
+                    reflectiveCurveToRelative(-0.67f, 1.5f, -1.5f, 1.5f)
+                    close()
+                }
+                materialPath {
+                    moveTo(5.0f, 11.0f)
+                    lineToRelative(1.5f, -4.5f)
+                    horizontalLineToRelative(11.0f)
+                    lineTo(19.0f, 11.0f)
+                    close()
+                }
+            }
+        return _directionsCar!!
+    }
+
+private var _directionsCar: ImageVector? = null

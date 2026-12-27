@@ -352,15 +352,29 @@ fun PlayerScreen(a: Actions, s: Song) {
         }
         Controls(a)
         val colorTarjeta = accent.toArgb()
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-            IconTap(Icons.Rounded.GraphicEq, "Ecualizador") { a.navigate("Ecualizador") }
-            IconTap(Icons.Rounded.Timer, "Temporizador") { timer = !timer }
-            IconTap(Icons.Rounded.Lyrics, "Letras") { a.navigate("Letras") }
-            IconTap(Icons.Rounded.Share, "Compartir") {
-                a.vm.task { a.app.compartirSonandoAhora(s, colorTarjeta) }
+        val botones = decodePlayerButtons(a.prefs["playerButtons"])
+        if (botones.isNotEmpty())
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.SpaceAround,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                botones.forEach { button ->
+                    IconTap(button.icon(), button.label) {
+                        when (button) {
+                            PlayerButton.EQUALIZER -> a.navigate("Ecualizador")
+                            PlayerButton.TIMER -> timer = !timer
+                            PlayerButton.LYRICS -> a.navigate("Letras")
+                            PlayerButton.SHARE ->
+                                a.vm.task { a.app.compartirSonandoAhora(s, colorTarjeta) }
+                            PlayerButton.QUEUE -> a.navigate("Cola")
+                            PlayerButton.VOICE -> a.navigate("Control por voz")
+                            PlayerButton.CAR -> a.navigate("Modo carro")
+                            PlayerButton.ALARM -> a.navigate("Despertador")
+                        }
+                    }
+                }
             }
-            IconTap(Icons.Rounded.QueueMusic, "Cola") { a.navigate("Cola") }
-        }
         if (timer)
             Chips(
                 listOf(

@@ -2,6 +2,8 @@
 
 Reproductor local para Android 11 o superior con el identificador `com.sonora.player`. El APK nativo usa Kotlin, Compose Material 3, Media3, Room, DataStore y Glance. La reproducción y la biblioteca funcionan sin conexión. Se consulta LRCLIB al enviar una búsqueda en **Letras → Buscar letra** o iniciar **Sin letra → Buscar faltantes**. Se envían el título y el artista indicados. La letra elegida se guarda en el dispositivo. El proyecto Gradle está en [android](android). La versión web anterior sigue disponible para consultar y exportar datos.
 
+Además, la búsqueda de carátulas solo se inicia desde el editor mediante iTunes y requiere confirmación antes de modificar el archivo. Sonora incluye control por voz, despertador musical con volumen gradual, modo carro, botones personalizables y soporte para Android Auto.
+
 ## Antes de instalar
 
 Exporta un respaldo JSON desde la versión anterior **antes de desinstalarla**. El APK usa la firma debug automática de Android. Cada runner nuevo puede generar una clave distinta. Si el certificado difiere, Android exige desinstalar la aplicación anterior y se pierden los datos privados que no hayas guardado. La música en el almacenamiento compartido y el respaldo deben conservarse por separado. No se configura firma persistente ni se necesitan secretos en GitHub.
@@ -34,6 +36,13 @@ Para ejecutar las pruebas de Android en un emulador vacío, inicia el workflow m
 - La escritura usa TagLib sobre una copia privada. Requiere espacio para dos copias temporales y un proveedor que permita escritura. Una copia de recuperación pendiente se ofrece en el editor. Conserva un respaldo independiente de tu música, especialmente antes de editar formatos o tarjetas SD que no hayas probado.
 - En la cola, desliza hacia la derecha para priorizar, a la izquierda para quitar y usa la manija para reordenar. Los efectos nativos, Bluetooth y las transiciones dependen del dispositivo y del formato.
 - El detector compara título y artista, y permite comprobar duplicados exactos mediante SHA-256. No borra automáticamente.
+
+- En **Ajustes → Botones del reproductor** elige qué accesos aparecen bajo los controles del reproductor y su orden: ecualizador, temporizador, letras, compartir, cola, control por voz, modo carro y despertador.
+- En el editor de una canción, **Buscar carátula en internet** solo consulta iTunes cuando pulsas **Buscar** y envía el título y el artista indicados. Muestra candidatos y una vista previa; la carátula elegida no modifica el archivo hasta confirmar **Usar carátula** y autorizar la escritura de Android al guardar los cambios. Se validan imágenes JPEG o PNG de hasta 8 MB.
+- **Ajustes → Despertador** programa una alarma diaria que reproduce tus favoritas (o toda la biblioteca si no hay favoritas) en aleatorio con volumen gradual configurable. Usa alarma exacta cuando Android lo permite, se reprograma tras reiniciar el dispositivo y permite una prueba inmediata.
+- **Ajustes → Control por voz** usa el reconocimiento de voz de Android o un comando escrito para reproducir canciones de la biblioteca por título, artista o álbum, pausar, continuar, cambiar de pista o activar el aleatorio. La coincidencia se hace sin conexión sobre tus canciones.
+- **Ajustes → Modo carro** abre controles grandes de alta visibilidad con reproducción, pista anterior y siguiente, saltos de ±15 s, biblioteca, voz y cola, manteniendo la pantalla encendida mientras está activo.
+- Android Auto está disponible mediante un servicio de biblioteca Media3 con categorías de canciones, álbumes, artistas, listas y favoritas, además de búsqueda en la biblioteca local.
 
 ## Estructura
 

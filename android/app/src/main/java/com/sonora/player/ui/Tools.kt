@@ -6,6 +6,7 @@
 
 package com.sonora.player.ui
 
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.*
 import androidx.activity.result.contract.ActivityResultContracts.*
@@ -57,7 +58,14 @@ fun Editor(a: Actions, s: Song) {
     var year by rememberSaveable { mutableStateOf(if (s.year == 0) "" else s.year.toString()) }
     var name by rememberSaveable { mutableStateOf(s.name) }
     var cover by remember { mutableStateOf<Uri?>(null) }
-    val pick = rememberLauncherForActivityResult(GetContent()) { cover = it }
+    var remoteCover by remember { mutableStateOf<DownloadedCover?>(null) }
+    var remoteLabel by remember { mutableStateOf("") }
+    var searchCover by remember { mutableStateOf(false) }
+    val pick =
+        rememberLauncherForActivityResult(GetContent()) {
+            cover = it
+            if (it != null) remoteCover = null
+        }
     val legacy = a.personal(s).legacy
     val backup by
         produceState(false, s.id) {
@@ -85,10 +93,31 @@ fun Editor(a: Actions, s: Song) {
                 Text("Revisar etiquetas de la versión anterior")
             }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (cover == null) Cover(s, Modifier.size(78.dp))
-            else AsyncImage(cover, null, Modifier.size(78.dp))
-            TextButton({ pick.launch("image/*") }) { Text("Cambiar carátula") }
+            val remoteImage =
+                remember(remoteCover) {
+                    remoteCover?.bytes?.let {
+                        runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull()
+                    }
+                }
+            when {
+                remoteImage != null ->
+                    Image(
+                        remoteImage.asImageBitmap(),
+                        contentDescription = "Carátula elegida",
+                        modifier = Modifier.size(78.dp),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    )
+                cover == null -> Cover(s, Modifier.size(78.dp))
+                else -> AsyncImage(cover, null, Modifier.size(78.dp))
+            }
+            Column(Modifier.padding(start = 8.dp)) {
+                TextButton({ pick.launch("image/*") }) { Text("Cambiar carátula") }
+                TextButton({ searchCover = true }) { Text("Buscar carátula en internet") }
+                if (remoteCover != null)
+                    TextButton({ remoteCover = null }) { Text("Quitar carátula elegida", color = muted) }
+            }
         }
+        if (remoteCover != null) Label("Carátula elegida: $remoteLabel", true, accent)
         Field("Título", title) { title = it }
         Field("Artista", artist) { artist = it }
         Field("Álbum", album) { album = it }
@@ -115,7 +144,14 @@ fun Editor(a: Actions, s: Song) {
                 genre = genre.trim(),
                 year = year.toIntOrNull() ?: 0,
             )
-        val edit = Edit(s, target, cover)
+        val edit =
+            Edit(
+                s,
+                target,
+                cover,
+                coverBytes = remoteCover?.bytes,
+                coverMime = remoteCover?.mime,
+            )
         val valid = runCatching { fileName(s.name, name) }.isSuccess && title.isNotBlank()
         Text(
             when {
@@ -130,11 +166,26 @@ fun Editor(a: Actions, s: Song) {
         Button(
             { a.request(edit) },
             Modifier.fillMaxWidth(),
-            enabled = valid && (target != s || cover != null) && !backup,
+            enabled =
+                valid && (target != s || cover != null || remoteCover != null) && !backup,
         ) {
             Text("Guardar cambios permanentes")
         }
     }
+    if (searchCover)
+        CoverSearchSheet(
+            s,
+            close = { searchCover = false },
+        ) { downloaded, candidate ->
+            remoteCover = downloaded
+            cover = null
+            remoteLabel =
+                listOf(candidate.album, candidate.artist)
+                    .filter(String::isNotBlank)
+                    .joinToString(" · ")
+                    .ifBlank { candidate.title }
+            searchCover = false
+        }
 }
 
 @Composable
@@ -165,6 +216,13 @@ fun Settings(a: Actions) {
         TextButton({ a.navigate("Ecualizador") }) {
             Text("Ecualizador, velocidad, silencios y transiciones")
         }
+        Heading("Controles")
+        TextButton({ a.navigate("Botones del reproductor") }) {
+            Text("Personalizar botones del reproductor")
+        }
+        TextButton({ a.navigate("Modo carro") }) { Text("Modo carro con botones grandes") }
+        TextButton({ a.navigate("Control por voz") }) { Text("Control por voz") }
+        TextButton({ a.navigate("Despertador") }) { Text("Despertador musical") }
         Heading("Biblioteca")
         Maintenance(a)
         var minimum by rememberSaveable { mutableStateOf(a.prefs["minimum"] ?: "30") }
