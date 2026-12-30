@@ -5,6 +5,9 @@ import com.sonora.player.data.*
 import com.sonora.player.domain.*
 import org.json.*
 
+/** In-memory snapshot; [timeline] preserves Media3's shuffled source order across restores. */
+data class QueueSnapshot(val session: SessionState, val timeline: List<String>)
+
 data class SessionState(
     val entries: List<Entry> = emptyList(),
     val index: Int = -1,

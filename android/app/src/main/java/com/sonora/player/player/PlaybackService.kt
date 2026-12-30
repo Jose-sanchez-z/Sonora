@@ -546,46 +546,61 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         publish(true)
     }
 
-    fun captureSession(): SessionState =
-        state.value.copy(
-            entries = list,
-            index = index,
-            position = main.currentPosition.coerceAtLeast(0L),
-            playing = main.isPlaying,
+    fun captureSession(): QueueSnapshot =
+        QueueSnapshot(
+            state.value.copy(
+                entries = list,
+                index = index,
+                position = main.currentPosition.coerceAtLeast(0L),
+                playing = main.isPlaying,
+            ),
+            queue.sources,
         )
 
-    fun restoreSession(saved: SessionState, resume: Boolean) {
+    fun restoreSession(saved: QueueSnapshot, resume: Boolean) {
+        val session = saved.session
         savePosition(current?.song, main.currentPosition)
         main.pause()
         clearOverlap()
         shuffling?.cancel()
-        val filtered = saved.entries.filter { it.song in songs }
+        val filtered = session.entries.filter { it.song in songs }
         if (filtered.isEmpty()) {
             main.stop()
             main.clearMediaItems()
             applyLayout(QueueLayout(emptyList()))
-            state.value = SessionState(repeat = saved.repeat, shuffle = saved.shuffle)
+            state.value = SessionState(repeat = session.repeat, shuffle = session.shuffle)
             val empty = state.value.encode()
             app.scope.launch { app.db.save(Snapshot(json = empty)) }
             return
         }
-        val currentEntry = saved.current
+        val currentEntry = session.current
         val at =
             currentEntry?.let { target ->
                 filtered.indexOfFirst { it.key == target.key }.takeIf { it >= 0 }
                     ?: filtered.indexOf(target)
             } ?: -1
-        applyLayout(QueueLayout(filtered))
-        state.value = saved.copy(entries = filtered, index = at, playing = false, activeSong = null)
-        main.repeatMode = saved.repeat
+        val keys = filtered.map { it.key }.toSet()
+        val timeline = saved.timeline.filter { it in keys }.distinct()
+        val layout =
+            if (timeline.size == filtered.size && keys.containsAll(timeline)) {
+                QueueLayout(filtered, timeline)
+            } else {
+                QueueLayout(filtered)
+            }
+        val ordered = layout.sources.map { key -> filtered.first { it.key == key } }
+        state.value = session.copy(entries = filtered, index = at, playing = false, activeSong = null)
+        main.repeatMode = session.repeat
         val song = filtered.getOrNull(at)?.song?.let { songs[it] }
         val position =
-            if (at < 0) 0L else if (song != null) posicionAjustada(song, saved.position) else saved.position
+            if (at < 0) 0L
+            else if (song != null) posicionAjustada(song, session.position)
+            else session.position
         main.setMediaItems(
-            filtered.map { songs.getValue(it.song).item(it) },
-            at.coerceAtLeast(0),
+            ordered.map { songs.getValue(it.song).item(it) },
+            if (at < 0) 0 else layout.sourceIndex(at),
             position,
         )
+        applyLayout(layout)
         main.prepare()
         if (resume && at >= 0) main.play() else main.pause()
         publish(true)

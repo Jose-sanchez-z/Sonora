@@ -456,6 +456,14 @@ fun LibraryScreen(a: Actions, page: String) {
             if (page == "Biblioteca")
                 item {
                     Chips(groups, category) { category = it }
+                    OutlinedButton(
+                        onClick = { a.navigate("Clasificar canciones") },
+                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                    ) {
+                        Icon(Icons.Rounded.QueueMusic, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Clasificar canciones")
+                    }
                     Spacer(Modifier.height(14.dp))
                 }
             if (playlistTitle != null && !selecting)

@@ -523,6 +523,7 @@ fun SonoraScreen(vm: MusicModel) {
                                 }
                             }
                         pagina == "Organizar" -> OrganizerScreen(a)
+                        pagina == "Clasificar canciones" -> ClassifyScreen(a)
                         pagina == "Ajustes" -> Settings(a)
                         pagina == "Editar archivo" ->
                             byId[editor]?.let { Editor(a, it) } ?: Text("Archivo no disponible")
