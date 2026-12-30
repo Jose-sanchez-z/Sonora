@@ -34,6 +34,22 @@ class QueueLayoutTest {
     }
 
     @Test
+    fun insertingASearchResultBeforeTheCurrentTrackPreservesShuffledOrder() {
+        val original = QueueLayout(rows.take(8))
+        val mixed = original.toggle(1, true, Random(7))
+        val entry = Entry("buscada", "Búsqueda", rows[1].order, key = "buscada-key")
+        val (entries, sources) =
+            insertPreservingQueueOrder(mixed.entries, mixed.sources, 1, entry)
+        assertEquals(mixed.entries.take(1) + entry + mixed.entries.drop(1), entries)
+        assertEquals(mixed.sources.take(1) + entry.key + mixed.sources.drop(1), sources)
+        val inserted = QueueLayout(entries, sources)
+        assertEquals(1, inserted.logicalIndex(entry.key))
+        inserted.entries.forEachIndexed { row, item ->
+            assertEquals(item.key, inserted.sources[inserted.sourceIndex(row)])
+        }
+    }
+
+    @Test
     fun invalidOrEmptyRangesLeaveTheQueueAlone() {
         val queue = QueueLayout(rows)
         for (i in listOf(-1, 923, 924, 925)) assertSame(queue, queue.toggle(i, true))

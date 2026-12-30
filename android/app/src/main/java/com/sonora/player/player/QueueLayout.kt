@@ -55,3 +55,16 @@ internal class QueueLayout(
         return QueueLayout(next, sources)
     }
 }
+
+/** Inserts an entry in both logical and timeline orders without disturbing the rest. */
+internal fun insertPreservingQueueOrder(
+    entries: List<Entry>,
+    sources: List<String>,
+    at: Int,
+    entry: Entry,
+): Pair<List<Entry>, List<String>> {
+    val index = at.coerceIn(0, entries.size)
+    require(sources.size == entries.size) { "Timeline and entries must match" }
+    return entries.toMutableList().apply { add(index, entry) } to
+        sources.toMutableList().apply { add(index, entry.key) }
+}

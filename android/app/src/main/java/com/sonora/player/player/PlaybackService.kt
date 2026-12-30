@@ -546,6 +546,51 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         publish(true)
     }
 
+    fun captureSession(): SessionState =
+        state.value.copy(
+            entries = list,
+            index = index,
+            position = main.currentPosition.coerceAtLeast(0L),
+            playing = main.isPlaying,
+        )
+
+    fun restoreSession(saved: SessionState, resume: Boolean) {
+        savePosition(current?.song, main.currentPosition)
+        main.pause()
+        clearOverlap()
+        shuffling?.cancel()
+        val filtered = saved.entries.filter { it.song in songs }
+        if (filtered.isEmpty()) {
+            main.stop()
+            main.clearMediaItems()
+            applyLayout(QueueLayout(emptyList()))
+            state.value = SessionState(repeat = saved.repeat, shuffle = saved.shuffle)
+            val empty = state.value.encode()
+            app.scope.launch { app.db.save(Snapshot(json = empty)) }
+            return
+        }
+        val currentEntry = saved.current
+        val at =
+            currentEntry?.let { target ->
+                filtered.indexOfFirst { it.key == target.key }.takeIf { it >= 0 }
+                    ?: filtered.indexOf(target)
+            } ?: -1
+        applyLayout(QueueLayout(filtered))
+        state.value = saved.copy(entries = filtered, index = at, playing = false, activeSong = null)
+        main.repeatMode = saved.repeat
+        val song = filtered.getOrNull(at)?.song?.let { songs[it] }
+        val position =
+            if (at < 0) 0L else if (song != null) posicionAjustada(song, saved.position) else saved.position
+        main.setMediaItems(
+            filtered.map { songs.getValue(it.song).item(it) },
+            at.coerceAtLeast(0),
+            position,
+        )
+        main.prepare()
+        if (resume && at >= 0) main.play() else main.pause()
+        publish(true)
+    }
+
     private fun publish(write: Boolean = false, shuffle: Boolean = state.value.shuffle) {
         val next =
             state.value.copy(
@@ -652,6 +697,25 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
             resumeAt(rows[indices[start]]),
         )
         main.prepare()
+        main.play()
+        publish(true)
+    }
+
+    fun playSearchResult(song: Song) {
+        if (index !in list.indices) {
+            start(listOf(song), 0, "Búsqueda")
+            return
+        }
+        savePosition(current?.song, main.currentPosition)
+        clearOverlap()
+        songs = songs + (song.id to song)
+        val active = index
+        val entry = Entry(song.id, "Búsqueda", list[active].order)
+        val (entries, sources) = insertPreservingQueueOrder(list, queue.sources, active, entry)
+        main.addMediaItem(active, song.item(entry))
+        applyLayout(QueueLayout(entries, sources))
+        main.seekTo(queue.sourceIndex(active), resumeAt(song))
+        if (main.playbackState == Player.STATE_IDLE) main.prepare()
         main.play()
         publish(true)
     }

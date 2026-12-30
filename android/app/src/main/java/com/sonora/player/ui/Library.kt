@@ -227,17 +227,40 @@ private fun SongsHeader(
 }
 
 @Composable
+private fun SearchResultRow(
+    a: Actions,
+    s: Song,
+    selecting: Boolean,
+    checked: Boolean,
+    toggle: () -> Unit,
+) {
+    SongRow(
+        s,
+        a.state.current?.song == s.id,
+        click = { if (selecting) toggle() else a.player?.playSearchResult(s) },
+        more = { a.menu(s) },
+        longClick = toggle,
+    ) {
+        if (selecting) Checkbox(checked, { toggle() })
+        else IconTap(Icons.Rounded.MoreVert, "Opciones", muted) { a.menu(s) }
+    }
+}
+
+@Composable
 fun LibraryScreen(a: Actions, page: String) {
     val vm = a.vm
     val query by vm.query.collectAsStateWithLifecycle()
-    val matches by vm.matches.collectAsStateWithLifecycle()
-    val lyricIds by remember { vm.db.withLyrics() }.collectAsStateWithLifecycle(emptyList())
+    val lyrics by remember { vm.db.lyricBodies() }.collectAsStateWithLifecycle(emptyList())
+    val lyricsById = remember(lyrics) { lyrics.associate { it.id to it.body } }
+    val lyricIds = remember(lyrics) { lyrics.map { it.id } }
+    val withLyrics = remember(lyricIds) { lyricIds.toSet() }
     val scope = rememberCoroutineScope()
     val groups = listOf("Canciones", "Playlists", "Carpetas", "Álbumes", "Artistas", "Etiquetas")
     val smart = SmartPlaylist.forPage(page)
     var category by vm.category
     val homeSort = remember(a.prefs[HomeSort.KEY]) { HomeSort.decode(a.prefs[HomeSort.KEY]) }
     var sort by rememberSaveable { mutableStateOf("Título") }
+    var filter by rememberSaveable(page) { mutableStateOf("Todas") }
     var create by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     val type = page.substringBefore(" · ")
@@ -246,6 +269,22 @@ fun LibraryScreen(a: Actions, page: String) {
     val playlistTitle = smart?.title ?: list?.name
     val visible =
         remember(a.songs, a.people, a.prefs) { a.songs.visibles(a.people, a.prefs) }
+    val searchCatalog = remember(visible, lyricsById) { buildSearchCatalog(visible, lyricsById) }
+    val search =
+        remember(searchCatalog, query, filter, withLyrics, a.people) {
+            if (query.isBlank()) SongSearchResults(emptyList(), emptyList())
+            else {
+                fun keep(song: Song) =
+                    when (filter) {
+                        "Con letra" -> song.id in withLyrics
+                        "Sin letra" -> song.id !in withLyrics
+                        "Favoritas" -> a.people[song.id]?.favorite == true
+                        else -> true
+                    }
+                val raw = searchCatalog.search(query)
+                SongSearchResults(raw.metadata.filter(::keep), raw.lyrics.filter(::keep))
+            }
+        }
     var playlistOrder by rememberSaveable(page) { mutableStateOf(PlaylistOrder.MANUAL) }
     var rename by rememberSaveable(page) { mutableStateOf(false) }
     var coverTarget by rememberSaveable { mutableStateOf<String?>(null) }
@@ -298,7 +337,6 @@ fun LibraryScreen(a: Actions, page: String) {
             }.toSortedMap()
         }
     var exact by remember { mutableStateOf<Set<String>?>(null) }
-    var filter by rememberSaveable(page) { mutableStateOf("Todas") }
     val rows =
         remember(
             visible,
@@ -308,8 +346,7 @@ fun LibraryScreen(a: Actions, page: String) {
             homeSort,
             playlistOrder,
             tracks,
-            filter,
-            matches,
+            search,
             query,
             list,
             lyricIds,
@@ -326,20 +363,7 @@ fun LibraryScreen(a: Actions, page: String) {
                 }
             when (type) {
                 "Inicio" -> homeSort.sorted(visible)
-                "Buscar" ->
-                    if (query.isBlank()) emptyList()
-                    else {
-                        val withLyrics = lyricIds.toSet()
-                        ordered.filter {
-                            it.id in matches &&
-                                when (filter) {
-                                    "Con letra" -> it.id in withLyrics
-                                    "Sin letra" -> it.id !in withLyrics
-                                    "Favoritas" -> a.personal(it).favorite
-                                    else -> true
-                                }
-                        }
-                    }
+                "Buscar" -> search.metadata + search.lyrics
                 "Mi Mix" -> SmartPlaylist.MOST_PLAYED.tracks(visible, a.songs, a.people, lyricIds)
                 "Playlists" -> emptyList()
                 "Carpetas" -> ordered.filter { it.folder == detail }
@@ -613,40 +637,63 @@ fun LibraryScreen(a: Actions, page: String) {
                             sort = it
                         }
                     }
-                if (page == "Sin letra" && rows.isNotEmpty())
-                    item { TextButton({ missing = rows }) { Text("Buscar faltantes") } }
-                if (rows.isEmpty())
-                    item {
-                        Text(
-                            if (page == "Buscar") "Busca en la música y en las letras locales"
-                            else if (list != null && list.ids().isEmpty())
-                                "Usa «Añadir a playlist» en el menú de una canción para empezar."
-                            else "No hay canciones aquí. Revisa los filtros en Ajustes.",
-                            Modifier.padding(vertical = 24.dp),
-                            color = muted,
-                        )
-                    }
-                itemsIndexed(rows) { i, s ->
-                    Column {
-                        SongRow(
-                            s,
-                            a.state.current?.song == s.id,
-                            click = {
-                                if (selecting) toggle(s) else a.player?.start(rows, i, page)
-                            },
-                            more = { a.menu(s) },
-                            longClick = { toggle(s) },
-                        ) {
-                            if (selecting) Checkbox(s.id in ids, { toggle(s) })
-                            else if (list != null) PlaylistSongMenu(a, list, rows, i, playlistOrder)
-                            else IconTap(Icons.Rounded.MoreVert, "Opciones", muted) { a.menu(s) }
-                        }
-                        if (page == "Duplicados")
+                if (type == "Buscar") {
+                    if (rows.isEmpty())
+                        item {
                             Text(
-                                s.folder + s.name + " · " + s.size / 1024 + " KB",
+                                if (query.isBlank()) "Busca en la música y en las letras locales"
+                                else "No se encontraron canciones. Prueba con otras palabras.",
+                                Modifier.padding(vertical = 24.dp),
                                 color = muted,
-                                fontSize = 12.sp,
                             )
+                        }
+                    else {
+                        items(search.metadata, key = { "search:${it.id}" }) { s ->
+                            SearchResultRow(a, s, selecting, s.id in ids, { toggle(s) })
+                        }
+                        if (search.lyrics.isNotEmpty()) {
+                            item { Heading("En la letra") }
+                            items(search.lyrics, key = { "lyrics:${it.id}" }) { s ->
+                                SearchResultRow(a, s, selecting, s.id in ids, { toggle(s) })
+                            }
+                        }
+                    }
+                } else {
+                    if (page == "Sin letra" && rows.isNotEmpty())
+                        item { TextButton({ missing = rows }) { Text("Buscar faltantes") } }
+                    if (rows.isEmpty())
+                        item {
+                            Text(
+                                if (list != null && list.ids().isEmpty())
+                                    "Usa «Añadir a playlist» en el menú de una canción para empezar."
+                                else "No hay canciones aquí. Revisa los filtros en Ajustes.",
+                                Modifier.padding(vertical = 24.dp),
+                                color = muted,
+                            )
+                        }
+                    itemsIndexed(rows) { i, s ->
+                        Column {
+                            SongRow(
+                                s,
+                                a.state.current?.song == s.id,
+                                click = {
+                                    if (selecting) toggle(s) else a.player?.start(rows, i, page)
+                                },
+                                more = { a.menu(s) },
+                                longClick = { toggle(s) },
+                            ) {
+                                if (selecting) Checkbox(s.id in ids, { toggle(s) })
+                                else if (list != null)
+                                    PlaylistSongMenu(a, list, rows, i, playlistOrder)
+                                else IconTap(Icons.Rounded.MoreVert, "Opciones", muted) { a.menu(s) }
+                            }
+                            if (page == "Duplicados")
+                                Text(
+                                    s.folder + s.name + " · " + s.size / 1024 + " KB",
+                                    color = muted,
+                                    fontSize = 12.sp,
+                                )
+                        }
                     }
                 }
             }

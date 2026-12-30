@@ -138,15 +138,6 @@ class MusicModel(val app: Sonora) : AndroidViewModel(app) {
             .map { all -> all.associateBy { it.id } }
             .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
     val query = MutableStateFlow("")
-    val matches =
-        query
-            .flatMapLatest { text ->
-                val tokens =
-                    Regex("[\\p{L}\\p{N}]+").findAll(text).map { it.value + "*" }.take(12).toList()
-                if (tokens.isEmpty()) flowOf(emptySet())
-                else db.find(tokens.joinToString(" ")).map { it.toSet() }
-            }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
     val allowed = MutableStateFlow(app.readable())
     val scanning = MutableStateFlow(false)
     var volumeMarker: (() -> Unit)? = null

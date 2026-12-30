@@ -219,6 +219,8 @@ interface Library {
 
     @Query("SELECT id FROM Lyrics WHERE body != ''") fun withLyrics(): Flow<List<String>>
 
+    @Query("SELECT * FROM Lyrics WHERE body != ''") fun lyricBodies(): Flow<List<Lyrics>>
+
     @Upsert suspend fun save(value: Lyrics)
 
     @Query("SELECT * FROM Playlist ORDER BY name COLLATE NOCASE")
@@ -284,10 +286,6 @@ interface Library {
                     song.title,
                     song.artist,
                     song.album,
-                    song.name,
-                    song.folder,
-                    song.genre,
-                    person(song.id)?.moods.orEmpty(),
                     lyrics(song.id)?.body.orEmpty(),
                 )
                 .joinToString(" "),
