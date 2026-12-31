@@ -37,6 +37,8 @@ import kotlinx.coroutines.flow.*
 class PlaybackService : MediaLibraryService(), Player.Listener {
     companion object {
         private const val TAG = "PlaybackService"
+        private const val MIN_PCM_BUFFER_DURATION_US = 750_000
+        private const val MAX_PCM_BUFFER_DURATION_US = 1_500_000
         const val ACTION_ALARM = "com.sonora.player.action.ALARM"
         const val EXTRA_ALARM_RAMP = "alarm_ramp_seconds"
     }
@@ -92,6 +94,12 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
     private val options
         get() = app.settings.value
 
+    private val audioBufferSizeProvider =
+        DefaultAudioTrackBufferSizeProvider.Builder()
+            .setMinPcmBufferDurationUs(MIN_PCM_BUFFER_DURATION_US)
+            .setMaxPcmBufferDurationUs(MAX_PCM_BUFFER_DURATION_US)
+            .build()
+
     private fun player(processor: PlaybackAudioProcessor, role: String = "main"): ExoPlayer {
         val factory =
             object : DefaultRenderersFactory(this) {
@@ -100,7 +108,10 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                     enableFloatOutput: Boolean,
                     enableAudioTrackPlaybackParams: Boolean,
                 ): AudioSink =
-                    DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(processor)).build()
+                    DefaultAudioSink.Builder(context)
+                        .setAudioTrackBufferSizeProvider(audioBufferSizeProvider)
+                        .setAudioProcessors(arrayOf(processor))
+                        .build()
             }
         return ExoPlayer.Builder(this, factory).build().also { exo ->
             exo.addAnalyticsListener(
