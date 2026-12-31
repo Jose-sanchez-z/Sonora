@@ -60,21 +60,35 @@ class PlaybackErrorTest {
             PlaybackService.mensajeErrorReproduccion(
                 "Canción",
                 PlaybackException.ERROR_CODE_IO_NO_PERMISSION,
+                PlaybackException.getErrorCodeName(
+                    PlaybackException.ERROR_CODE_IO_NO_PERMISSION
+                ),
             )
         val formato =
             PlaybackService.mensajeErrorReproduccion(
                 "Canción",
                 PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+                PlaybackException.getErrorCodeName(
+                    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
+                ),
             )
         val acceso =
             PlaybackService.mensajeErrorReproduccion(
                 "Canción",
                 PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+                PlaybackException.getErrorCodeName(
+                    PlaybackException.ERROR_CODE_IO_UNSPECIFIED
+                ),
             )
         assertTrue(sinPermiso.contains("Sin permiso"))
+        assertTrue(sinPermiso.contains("ERROR_CODE_IO_NO_PERMISSION"))
         assertTrue(formato.contains("formato no es compatible"))
+        assertTrue(formato.contains("ERROR_CODE_DECODING_FORMAT_UNSUPPORTED"))
         assertTrue(acceso.contains("Comprueba el acceso al archivo"))
+        assertTrue(acceso.contains("ERROR_CODE_IO_UNSPECIFIED"))
         assertTrue(acceso.contains("Canción"))
-        assertTrue(PlaybackService.mensajePistaOmitida("Canción").contains("Se pasa a la siguiente"))
+        val omitida = PlaybackService.mensajePistaOmitida("Canción", "ERROR_CODE_DECODING_FAILED")
+        assertTrue(omitida.contains("Se pasa a la siguiente"))
+        assertTrue(omitida.contains("ERROR_CODE_DECODING_FAILED"))
     }
 }

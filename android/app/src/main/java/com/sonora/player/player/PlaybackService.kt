@@ -60,27 +60,35 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                 erroresSeguidos <= MAX_SALTOS_POR_ERROR &&
                 codigoError != PlaybackException.ERROR_CODE_IO_NO_PERMISSION
 
-        internal fun mensajePistaOmitida(nombre: String): String =
-            "No se puede reproducir «${nombre.ifBlank { "la pista" }}». Se pasa a la siguiente."
+        internal fun mensajePistaOmitida(nombre: String, nombreCodigo: String): String =
+            "No se puede reproducir «${nombre.ifBlank { "la pista" }}» ($nombreCodigo). " +
+                "Se pasa a la siguiente."
 
-        internal fun mensajeErrorReproduccion(nombre: String, codigoError: Int): String {
+        internal fun mensajeErrorReproduccion(
+            nombre: String,
+            codigoError: Int,
+            nombreCodigo: String,
+        ): String {
             val pista = nombre.ifBlank { "esta pista" }
-            return when (codigoError) {
-                PlaybackException.ERROR_CODE_IO_NO_PERMISSION ->
-                    "Sin permiso para leer la música. Concede acceso a tus archivos."
-                PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ->
-                    "No se encuentra el archivo de «$pista». Puede que se haya movido o eliminado."
-                PlaybackException.ERROR_CODE_DECODING_FAILED,
-                PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
-                PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
-                PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED,
-                PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
-                PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
-                PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ->
-                    "No se puede reproducir «$pista»: el formato no es compatible o el archivo está dañado."
-                else ->
-                    "No se puede reproducir «$pista». Comprueba el acceso al archivo."
-            }
+            val mensaje =
+                when (codigoError) {
+                    PlaybackException.ERROR_CODE_IO_NO_PERMISSION ->
+                        "Sin permiso para leer la música. Concede acceso a tus archivos."
+                    PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ->
+                        "No se encuentra el archivo de «$pista». Puede que se haya movido o eliminado."
+                    PlaybackException.ERROR_CODE_DECODING_FAILED,
+                    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+                    PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+                    PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED,
+                    PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+                    PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+                    PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ->
+                        "No se puede reproducir «$pista»: el formato no es compatible o el " +
+                            "archivo está dañado."
+                    else ->
+                        "No se puede reproducir «$pista». Comprueba el acceso al archivo."
+                }
+            return "$mensaje (código: $nombreCodigo)"
         }
     }
 
@@ -1340,7 +1348,7 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
             !esPermiso &&
                 debeSaltarTrasError(error.errorCode, haySiguiente, erroresReproduccion)
         ) {
-            app.messages.tryEmit(mensajePistaOmitida(nombre))
+            app.messages.tryEmit(mensajePistaOmitida(nombre, error.errorCodeName))
             main.seekTo(indiceSiguiente, 0L)
             main.prepare()
             main.play()
@@ -1352,6 +1360,7 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
             mensajeErrorReproduccion(
                 nombre,
                 if (esPermiso) PlaybackException.ERROR_CODE_IO_NO_PERMISSION else error.errorCode,
+                error.errorCodeName,
             )
         )
         main.pause()
