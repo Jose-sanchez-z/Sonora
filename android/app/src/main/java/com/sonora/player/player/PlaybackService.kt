@@ -41,6 +41,14 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         private const val MAX_PCM_BUFFER_DURATION_US = 1_500_000
         const val ACTION_ALARM = "com.sonora.player.action.ALARM"
         const val EXTRA_ALARM_RAMP = "alarm_ramp_seconds"
+
+        internal fun tickDelayMs(
+            playing: Boolean,
+            foreground: Boolean,
+            loopActive: Boolean,
+            crossfadeActive: Boolean,
+        ): Long =
+            if (playing && (foreground || loopActive || crossfadeActive)) 100L else 500L
     }
 
     private val app
@@ -132,7 +140,7 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                                 "speed=${exo.playbackParameters.speed} " +
                                 "skipSilence=${exo.skipSilenceEnabled} " +
                                 "loopAB=${s.b != null} crossfade=${overlap != null} " +
-                                "eqProfile=${eqProfile.value}",
+                                "fg=${app.inForeground} eqProfile=${eqProfile.value}",
                         )
                     }
                 }
@@ -507,7 +515,14 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
             }
             while (isActive) {
                 tick()
-                delay(if (main.isPlaying) 100 else 500)
+                delay(
+                    tickDelayMs(
+                        playing = main.isPlaying,
+                        foreground = app.inForeground,
+                        loopActive = state.value.b != null,
+                        crossfadeActive = overlap != null,
+                    )
+                )
             }
         }
     }
@@ -1366,7 +1381,7 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
             publish()
             return
         }
-        val ms = if (lastTick == 0L) 0L else (now - lastTick).coerceAtMost(500)
+        val ms = if (lastTick == 0L) 0L else (now - lastTick).coerceAtMost(1000)
         lastTick = now
         pending += ms
         heard += ms

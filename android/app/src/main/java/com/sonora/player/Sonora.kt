@@ -22,6 +22,12 @@ val audioPermission
 fun Context.readable() = checkSelfPermission(audioPermission) == PackageManager.PERMISSION_GRANTED
 
 class Sonora : Application() {
+    @Volatile
+    var inForeground = false
+        private set
+
+    private var startedActivities = 0
+
     val playback = MutableStateFlow<com.sonora.player.player.PlaybackService?>(null)
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 12)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -31,6 +37,39 @@ class Sonora : Application() {
         preferences.data
             .map { prefs -> prefs.asMap().entries.associate { it.key.name to it.value.toString() } }
             .stateIn(scope, SharingStarted.Eagerly, emptyMap())
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        registerActivityLifecycleCallbacks(
+            object : ActivityLifecycleCallbacks {
+                override fun onActivityStarted(activity: android.app.Activity) {
+                    startedActivities++
+                    inForeground = startedActivities > 0
+                }
+
+                override fun onActivityStopped(activity: android.app.Activity) {
+                    startedActivities = (startedActivities - 1).coerceAtLeast(0)
+                    inForeground = startedActivities > 0
+                }
+
+                override fun onActivityCreated(
+                    activity: android.app.Activity,
+                    savedInstanceState: android.os.Bundle?,
+                ) {}
+
+                override fun onActivityResumed(activity: android.app.Activity) {}
+
+                override fun onActivityPaused(activity: android.app.Activity) {}
+
+                override fun onActivitySaveInstanceState(
+                    activity: android.app.Activity,
+                    outState: android.os.Bundle,
+                ) {}
+
+                override fun onActivityDestroyed(activity: android.app.Activity) {}
+            }
+        )
     }
 
     fun set(key: String, value: Any) =
