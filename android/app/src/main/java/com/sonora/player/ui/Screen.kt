@@ -499,7 +499,7 @@ fun SonoraScreen(vm: MusicModel) {
                     label = "Transición pantalla",
                 ) { pagina ->
                     when {
-                        !allowed && pagina != "Ajustes" ->
+                        !allowed && pagina != "Ajustes" && CategoriaAjuste.desdePagina(pagina) == null ->
                             Column(
                                 Modifier.fillMaxSize(),
                                 verticalArrangement = Arrangement.Center,
@@ -524,7 +524,9 @@ fun SonoraScreen(vm: MusicModel) {
                             }
                         pagina == "Organizar" -> OrganizerScreen(a)
                         pagina == "Clasificar canciones" -> ClassifyScreen(a)
-                        pagina == "Ajustes" -> Settings(a)
+                        pagina == "Ajustes" -> PantallaAjustes(a)
+                        CategoriaAjuste.desdePagina(pagina) != null ->
+                            PantallaCategoriaAjuste(a, CategoriaAjuste.desdePagina(pagina)!!)
                         pagina == "Editar archivo" ->
                             byId[editor]?.let { Editor(a, it) } ?: Text("Archivo no disponible")
                         pagina == "Ecualizador" -> Equalizer(a)

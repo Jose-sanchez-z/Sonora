@@ -11,9 +11,9 @@ import com.sonora.player.data.*
 import kotlinx.coroutines.sync.withLock
 
 @Composable
-fun Maintenance(a: Actions) {
+fun Maintenance(a: Actions, mostrarOrganizar: Boolean = true) {
     var clean by remember { mutableStateOf(false) }
-    TextButton({ a.navigate("Organizar") }) { Text("Organizar nombres y etiquetas") }
+    if (mostrarOrganizar) TextButton({ a.navigate("Organizar") }) { Text("Organizar nombres y etiquetas") }
     TextButton({ clean = true }) { Text("Limpiar canciones no disponibles") }
     if (clean)
         AlertDialog(
