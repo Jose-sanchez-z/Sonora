@@ -8,12 +8,14 @@ import java.nio.ByteBuffer;
 @androidx.media3.common.util.UnstableApi
 public final class PlaybackAudioProcessor extends BaseAudioProcessor {
   private static final int[] FREQUENCIES = {60, 230, 910, 3600, 14000};
+  private static final double EPSILON = 1e-6;
   private volatile double[] requested = new double[5];
   private double[] applied;
   private final double[][] coefficients = new double[5][5];
   private double[][] delays;
   private volatile double targetGain = 1;
   private volatile boolean autoLevel;
+  private boolean eqActive;
   private double gain = 1, power;
   private double smoothing, averaging;
 
@@ -35,6 +37,7 @@ public final class PlaybackAudioProcessor extends BaseAudioProcessor {
   @Override
   protected void onFlush() {
     applied = null;
+    eqActive = false;
     gain = targetGain;
     power = 0;
     smoothing = 1 - Math.exp(-1.0 / Math.max(1, inputAudioFormat.sampleRate * .25));
@@ -43,6 +46,23 @@ public final class PlaybackAudioProcessor extends BaseAudioProcessor {
   }
 
   private void update(double[] gains) {
+    boolean active = false;
+    for (int i = 0; i < 5; i++) {
+      if (Math.abs(gains[i]) > EPSILON) {
+        active = true;
+        break;
+      }
+    }
+    if (!active) {
+      if (eqActive && delays != null) {
+        for (double[] delay : delays) {
+          java.util.Arrays.fill(delay, 0.0);
+        }
+      }
+      eqActive = false;
+      applied = gains;
+      return;
+    }
     for (int i = 0; i < 5; i++) {
       double w =
           2
@@ -59,6 +79,7 @@ public final class PlaybackAudioProcessor extends BaseAudioProcessor {
             (1 - alpha / a) / norm
           };
     }
+    eqActive = true;
     applied = gains;
   }
 
@@ -67,6 +88,19 @@ public final class PlaybackAudioProcessor extends BaseAudioProcessor {
     ByteBuffer out = replaceOutputBuffer(input.remaining());
     double[] gains = requested;
     if (gains != applied) update(gains);
+    boolean normActive =
+        autoLevel || Math.abs(targetGain - 1) > EPSILON || Math.abs(gain - 1) > EPSILON;
+    if (!eqActive && !normActive) {
+      if (power != 0) power = 0;
+      out.put(input);
+      out.flip();
+      return;
+    }
+    if (delays == null || delays.length == 0) {
+      out.put(input);
+      out.flip();
+      return;
+    }
     while (input.remaining() >= 2 * delays.length) {
       double goal = targetGain;
       if (autoLevel && power > 40000) {
@@ -76,12 +110,14 @@ public final class PlaybackAudioProcessor extends BaseAudioProcessor {
       double framePower = 0;
       for (double[] delay : delays) {
         double sample = input.getShort();
-        for (int i = 0; i < 5; i++) {
-          double[] c = coefficients[i];
-          double y = c[0] * sample + delay[2 * i];
-          delay[2 * i] = c[1] * sample - c[3] * y + delay[2 * i + 1];
-          delay[2 * i + 1] = c[2] * sample - c[4] * y;
-          sample = y;
+        if (eqActive) {
+          for (int i = 0; i < 5; i++) {
+            double[] c = coefficients[i];
+            double y = c[0] * sample + delay[2 * i];
+            delay[2 * i] = c[1] * sample - c[3] * y + delay[2 * i + 1];
+            delay[2 * i + 1] = c[2] * sample - c[4] * y;
+            sample = y;
+          }
         }
         framePower += sample * sample;
         sample *= gain;
