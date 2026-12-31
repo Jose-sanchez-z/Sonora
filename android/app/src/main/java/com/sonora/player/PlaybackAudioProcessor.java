@@ -16,11 +16,21 @@ public final class PlaybackAudioProcessor extends BaseAudioProcessor {
   private volatile double targetGain = 1;
   private volatile boolean autoLevel;
   private volatile boolean visualizadorActivo;
+  private volatile boolean karaokeActivo;
+  private volatile double factorCentroKaraoke = 0.15;
   private volatile float[] nivelesVisualizador = new float[BANDAS_VISUALIZADOR];
   private static final int BANDAS_VISUALIZADOR = 24;
   private boolean eqActive;
   private double gain = 1, power;
   private double smoothing, averaging;
+
+  public void setKaraoke(boolean activo) {
+    karaokeActivo = activo;
+  }
+
+  public boolean isKaraokeActivo() {
+    return karaokeActivo;
+  }
 
   public void setVisualizadorActivo(boolean activo) {
     visualizadorActivo = activo;
@@ -133,7 +143,7 @@ public final class PlaybackAudioProcessor extends BaseAudioProcessor {
     if (gains != applied) update(gains);
     boolean normActive =
         autoLevel || Math.abs(targetGain - 1) > EPSILON || Math.abs(gain - 1) > EPSILON;
-    if (!eqActive && !normActive) {
+    if (!eqActive && !normActive && !karaokeActivo) {
       if (power != 0) power = 0;
       if (visualizadorActivo) {
         actualizarVisualizador(input, delays != null ? delays.length : 1);
@@ -147,6 +157,8 @@ public final class PlaybackAudioProcessor extends BaseAudioProcessor {
       out.flip();
       return;
     }
+    boolean aplicarKaraokeEstereo = karaokeActivo && delays.length == 2;
+    double[] cuadro = aplicarKaraokeEstereo ? new double[2] : null;
     while (input.remaining() >= 2 * delays.length) {
       double goal = targetGain;
       if (autoLevel && power > 40000) {
@@ -154,24 +166,55 @@ public final class PlaybackAudioProcessor extends BaseAudioProcessor {
       }
       gain += (goal - gain) * smoothing;
       double framePower = 0;
-      for (double[] delay : delays) {
-        double sample = input.getShort();
-        if (eqActive) {
-          for (int i = 0; i < 5; i++) {
-            double[] c = coefficients[i];
-            double y = c[0] * sample + delay[2 * i];
-            delay[2 * i] = c[1] * sample - c[3] * y + delay[2 * i + 1];
-            delay[2 * i + 1] = c[2] * sample - c[4] * y;
-            sample = y;
+      if (aplicarKaraokeEstereo) {
+        for (int ch = 0; ch < 2; ch++) {
+          double sample = input.getShort();
+          double[] delay = delays[ch];
+          if (eqActive) {
+            for (int i = 0; i < 5; i++) {
+              double[] c = coefficients[i];
+              double y = c[0] * sample + delay[2 * i];
+              delay[2 * i] = c[1] * sample - c[3] * y + delay[2 * i + 1];
+              delay[2 * i + 1] = c[2] * sample - c[4] * y;
+              sample = y;
+            }
           }
+          cuadro[ch] = sample;
         }
-        framePower += sample * sample;
-        sample *= gain;
-        if ((gain > 1 || autoLevel) && Math.abs(sample) > 28000) {
-          sample = Math.copySign(28000 + 4767 * Math.tanh((Math.abs(sample) - 28000) / 4767), sample);
+        double centro = (cuadro[0] + cuadro[1]) * 0.5;
+        double lado = (cuadro[0] - cuadro[1]) * 0.5;
+        cuadro[0] = lado + centro * factorCentroKaraoke;
+        cuadro[1] = -lado + centro * factorCentroKaraoke;
+        for (int ch = 0; ch < 2; ch++) {
+          double sample = cuadro[ch];
+          framePower += sample * sample;
+          sample *= gain;
+          if ((gain > 1 || autoLevel) && Math.abs(sample) > 28000) {
+            sample = Math.copySign(28000 + 4767 * Math.tanh((Math.abs(sample) - 28000) / 4767), sample);
+          }
+          out.putShort(
+              (short) Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, Math.round(sample))));
         }
-        out.putShort(
-            (short) Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, Math.round(sample))));
+      } else {
+        for (double[] delay : delays) {
+          double sample = input.getShort();
+          if (eqActive) {
+            for (int i = 0; i < 5; i++) {
+              double[] c = coefficients[i];
+              double y = c[0] * sample + delay[2 * i];
+              delay[2 * i] = c[1] * sample - c[3] * y + delay[2 * i + 1];
+              delay[2 * i + 1] = c[2] * sample - c[4] * y;
+              sample = y;
+            }
+          }
+          framePower += sample * sample;
+          sample *= gain;
+          if ((gain > 1 || autoLevel) && Math.abs(sample) > 28000) {
+            sample = Math.copySign(28000 + 4767 * Math.tanh((Math.abs(sample) - 28000) / 4767), sample);
+          }
+          out.putShort(
+              (short) Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, Math.round(sample))));
+        }
       }
       power += (framePower / delays.length - power) * averaging;
     }

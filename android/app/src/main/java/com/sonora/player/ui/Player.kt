@@ -575,14 +575,28 @@ fun PlayerScreen(a: Actions, s: Song) {
             }
         }
         Spacer(Modifier.height(10.dp))
-        OutlinedButton(
-            onClick = { a.navigate("Visualizador") },
-            modifier = Modifier.fillMaxWidth(),
-            shape = round,
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(Icons.Rounded.GraphicEq, null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Visualizador")
+            OutlinedButton(
+                onClick = { a.navigate("Visualizador") },
+                modifier = Modifier.weight(1f),
+                shape = round,
+            ) {
+                Icon(Icons.Rounded.GraphicEq, null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Visualizador")
+            }
+            OutlinedButton(
+                onClick = { a.navigate("Karaoke") },
+                modifier = Modifier.weight(1f),
+                shape = round,
+            ) {
+                Icon(Icons.Rounded.Mic, null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Karaoke")
+            }
         }
     }
 }

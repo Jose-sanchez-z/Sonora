@@ -1160,6 +1160,13 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         eq.setVisualizadorActivo(activo)
     }
 
+    val karaokeActivo: Boolean
+        get() = eq.isKaraokeActivo
+
+    fun setKaraokeActivo(activo: Boolean) {
+        eq.setKaraoke(activo)
+    }
+
     override fun onAudioSessionIdChanged(audioSessionId: Int) {
         bass?.release()
         spatial?.release()
@@ -1458,6 +1465,7 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         audioCallback = null
         clearOverlap()
         eq.setVisualizadorActivo(false)
+        eq.setKaraoke(false)
         bass?.release()
         spatial?.release()
         session.release()
