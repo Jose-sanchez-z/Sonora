@@ -586,6 +586,8 @@ fun SonoraScreen(vm: MusicModel) {
                             PantallaVisualizador(a, playing)
                         pagina == "Karaoke" && playing != null ->
                             PantallaKaraoke(a, playing)
+                        pagina == "Compartir por QR" -> PantallaCompartirQr(a)
+                        pagina == "Escanear playlist" -> PantallaEscanearQr(a)
                         else -> LibraryScreen(a, pagina)
                     }
                 }

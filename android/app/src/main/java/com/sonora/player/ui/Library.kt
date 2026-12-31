@@ -413,6 +413,11 @@ fun LibraryScreen(a: Actions, page: String) {
                     },
                     { rename = true },
                     ::pickCover,
+                    {
+                        vm.playlistQr.value =
+                            PlaylistQrCompartida(playlistTitle, rows.aCancionesQr())
+                        a.navigate("Compartir por QR")
+                    },
                     { confirm = true },
                     { selection = emptyList() },
                 )
@@ -586,7 +591,16 @@ fun LibraryScreen(a: Actions, page: String) {
                 }
             if (groupedPage) {
                 if (category == "Playlists")
-                    item { TextButton({ create = true }) { Text("＋ Nueva playlist") } }
+                    item {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TextButton({ create = true }) { Text("+ Nueva playlist") }
+                            Spacer(Modifier.weight(1f))
+                            TextButton({ a.navigate("Escanear playlist") }) { Text("Escanear QR") }
+                        }
+                    }
                 items(grouped.keys.toList(), key = { "group:$category:$it" }) { key ->
                     Row(
                         Modifier.fillMaxWidth()

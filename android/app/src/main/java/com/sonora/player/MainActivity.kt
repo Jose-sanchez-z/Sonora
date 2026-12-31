@@ -132,6 +132,7 @@ class MusicModel(val app: Sonora) : AndroidViewModel(app) {
     var initialIntentHandled = false
     val category = androidx.compose.runtime.mutableStateOf("Canciones")
     val stack = androidx.compose.runtime.mutableStateListOf("Inicio")
+    val playlistQr = androidx.compose.runtime.mutableStateOf<PlaylistQrCompartida?>(null)
 
     constructor(application: android.app.Application) : this(application as Sonora)
 

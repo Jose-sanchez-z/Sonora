@@ -41,6 +41,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.7.1")
     implementation("androidx.media3:media3-session:1.7.1")
     implementation("androidx.palette:palette-ktx:1.0.0")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("androidx.glance:glance-appwidget:1.1.1")
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("io.coil-kt.coil3:coil-compose:3.2.0")

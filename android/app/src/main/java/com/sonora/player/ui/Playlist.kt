@@ -66,6 +66,7 @@ internal fun PlaylistToolbar(
     sort: (PlaylistOrder) -> Unit,
     rename: () -> Unit,
     pick: () -> Unit,
+    share: () -> Unit,
     delete: () -> Unit,
     select: () -> Unit,
 ) {
@@ -143,6 +144,7 @@ internal fun PlaylistToolbar(
                         }
                     }
                     HorizontalDivider()
+                    Option("Compartir por QR") { share() }
                     Option("Exportar TXT") { a.write(title + ".txt") { rows.export(false) } }
                     Option("Exportar M3U") { a.write(title + ".m3u") { rows.export(true) } }
                     if (smart == null) {
