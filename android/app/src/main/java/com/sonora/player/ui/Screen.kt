@@ -547,6 +547,7 @@ fun SonoraScreen(vm: MusicModel) {
                             }
                         pagina == "Organizar" -> OrganizerScreen(a)
                         pagina == "Clasificar canciones" -> ClassifyScreen(a)
+                        pagina == "Adivina la canción" -> PantallaAdivinaCancion(a)
                         pagina == "Ajustes" -> PantallaAjustes(a)
                         CategoriaAjuste.desdePagina(pagina) != null ->
                             PantallaCategoriaAjuste(a, CategoriaAjuste.desdePagina(pagina)!!)

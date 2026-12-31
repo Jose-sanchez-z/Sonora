@@ -465,6 +465,14 @@ fun LibraryScreen(a: Actions, page: String) {
                         Spacer(Modifier.width(8.dp))
                         Text("Clasificar canciones")
                     }
+                    OutlinedButton(
+                        onClick = { a.navigate("Adivina la canción") },
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    ) {
+                        Icon(Icons.Rounded.MusicNote, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Adivina la canción")
+                    }
                     Spacer(Modifier.height(14.dp))
                 }
             if (playlistTitle != null && !selecting)
