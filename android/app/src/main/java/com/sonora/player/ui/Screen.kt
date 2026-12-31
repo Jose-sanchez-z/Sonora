@@ -582,6 +582,8 @@ fun SonoraScreen(vm: MusicModel) {
                         }
                         pagina == "Letras" && playing != null ->
                             key(playing.id) { LyricsScreen(a, playing) }
+                        pagina == "Visualizador" && playing != null ->
+                            PantallaVisualizador(a, playing)
                         else -> LibraryScreen(a, pagina)
                     }
                 }

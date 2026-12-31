@@ -15,9 +15,52 @@ public final class PlaybackAudioProcessor extends BaseAudioProcessor {
   private double[][] delays;
   private volatile double targetGain = 1;
   private volatile boolean autoLevel;
+  private volatile boolean visualizadorActivo;
+  private volatile float[] nivelesVisualizador = new float[BANDAS_VISUALIZADOR];
+  private static final int BANDAS_VISUALIZADOR = 24;
   private boolean eqActive;
   private double gain = 1, power;
   private double smoothing, averaging;
+
+  public void setVisualizadorActivo(boolean activo) {
+    visualizadorActivo = activo;
+    if (!activo) {
+      nivelesVisualizador = new float[BANDAS_VISUALIZADOR];
+    }
+  }
+
+  public float[] getNivelesVisualizador() {
+    return nivelesVisualizador;
+  }
+
+  private void actualizarVisualizador(ByteBuffer pcm, int canales) {
+    if (!visualizadorActivo || canales <= 0) return;
+    int totalMuestras = pcm.remaining() / 2;
+    int totalFrames = totalMuestras / canales;
+    if (totalFrames < BANDAS_VISUALIZADOR) return;
+    float[] anteriores = nivelesVisualizador;
+    float[] nuevos = new float[BANDAS_VISUALIZADOR];
+    int framesPorBanda = Math.max(1, totalFrames / BANDAS_VISUALIZADOR);
+    int inicio = pcm.position();
+    for (int b = 0; b < BANDAS_VISUALIZADOR; b++) {
+      double suma = 0;
+      int cuenta = 0;
+      int desde = b * framesPorBanda;
+      int hasta = Math.min(totalFrames, desde + framesPorBanda);
+      for (int f = desde; f < hasta; f += 2) {
+        int idx = inicio + f * canales * 2;
+        if (idx + 1 >= pcm.limit()) break;
+        short s = pcm.getShort(idx);
+        suma += s * (double) s;
+        cuenta++;
+      }
+      float rms = cuenta > 0 ? (float) (Math.sqrt(suma / cuenta) / 18000.0) : 0f;
+      float nivel = Math.max(0f, Math.min(1f, rms));
+      float previo = anteriores[b];
+      nuevos[b] = nivel > previo ? previo * 0.35f + nivel * 0.65f : previo * 0.80f + nivel * 0.20f;
+    }
+    nivelesVisualizador = nuevos;
+  }
 
   /** ReplayGain in dB, or slow RMS levelling when tags are unavailable. */
   public void setNormalization(double db, boolean automatic) {
@@ -92,6 +135,9 @@ public final class PlaybackAudioProcessor extends BaseAudioProcessor {
         autoLevel || Math.abs(targetGain - 1) > EPSILON || Math.abs(gain - 1) > EPSILON;
     if (!eqActive && !normActive) {
       if (power != 0) power = 0;
+      if (visualizadorActivo) {
+        actualizarVisualizador(input, delays != null ? delays.length : 1);
+      }
       out.put(input);
       out.flip();
       return;
@@ -130,5 +176,8 @@ public final class PlaybackAudioProcessor extends BaseAudioProcessor {
       power += (framePower / delays.length - power) * averaging;
     }
     out.flip();
+    if (visualizadorActivo) {
+      actualizarVisualizador(out, delays.length);
+    }
   }
 }

@@ -574,6 +574,16 @@ fun PlayerScreen(a: Actions, s: Song) {
                 }
             }
         }
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(
+            onClick = { a.navigate("Visualizador") },
+            modifier = Modifier.fillMaxWidth(),
+            shape = round,
+        ) {
+            Icon(Icons.Rounded.GraphicEq, null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Visualizador")
+        }
     }
 }
 

@@ -1153,6 +1153,13 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
     val hasSpace
         get() = spatial != null
 
+    val nivelesVisualizador: FloatArray
+        get() = eq.nivelesVisualizador
+
+    fun setVisualizadorActivo(activo: Boolean) {
+        eq.setVisualizadorActivo(activo)
+    }
+
     override fun onAudioSessionIdChanged(audioSessionId: Int) {
         bass?.release()
         spatial?.release()
@@ -1450,6 +1457,7 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         }
         audioCallback = null
         clearOverlap()
+        eq.setVisualizadorActivo(false)
         bass?.release()
         spatial?.release()
         session.release()
