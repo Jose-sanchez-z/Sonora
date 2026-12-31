@@ -56,6 +56,7 @@ fun Menu(a: Actions, s: Song, close: () -> Unit, edit: () -> Unit, add: () -> Un
                         a.vm.task { a.app.compartirSonandoAhora(s, colorTarjeta) }
                     },
                     "Añadir a playlist" to add,
+                    "Crear tono o alarma" to { a.navigate("Tono · ${s.id}") },
                     "Editar archivo" to edit,
                     "Ver artista" to { a.navigate("Artistas · " + s.artist) },
                     "Ver álbum" to { a.navigate("Álbumes · " + s.album) },

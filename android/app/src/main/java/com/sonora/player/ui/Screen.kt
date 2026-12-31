@@ -474,7 +474,11 @@ fun SonoraScreen(vm: MusicModel) {
                                 run = back,
                             )
                         Text(
-                            if (page == "Inicio") "Sonora" else page,
+                            when {
+                                page == "Inicio" -> "Sonora"
+                                page.startsWith("Tono · ") -> "Tono o alarma"
+                                else -> page
+                            },
                             Modifier.weight(1f),
                             fontSize = 27.sp,
                             fontWeight = FontWeight.Black,
@@ -548,6 +552,10 @@ fun SonoraScreen(vm: MusicModel) {
                             PantallaCategoriaAjuste(a, CategoriaAjuste.desdePagina(pagina)!!)
                         pagina == "Editar archivo" ->
                             byId[editor]?.let { Editor(a, it) } ?: Text("Archivo no disponible")
+                        pagina.startsWith("Tono · ") ->
+                            byId[pagina.removePrefix("Tono · ")]?.let {
+                                PantallaTonoLlamada(a, it)
+                            } ?: Text("Canción no disponible")
                         pagina == "Ecualizador" -> Equalizer(a)
                         pagina == "Botones del reproductor" -> PlayerButtonsScreen(a)
                         pagina == "Despertador" -> AlarmScreen(a)
