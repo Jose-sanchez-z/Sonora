@@ -39,6 +39,7 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
         private const val TAG = "PlaybackService"
         private const val MIN_PCM_BUFFER_DURATION_US = 750_000
         private const val MAX_PCM_BUFFER_DURATION_US = 1_500_000
+        private const val MAX_SALTOS_POR_ERROR = 3
         const val ACTION_ALARM = "com.sonora.player.action.ALARM"
         const val EXTRA_ALARM_RAMP = "alarm_ramp_seconds"
 
@@ -49,6 +50,38 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
             crossfadeActive: Boolean,
         ): Long =
             if (playing && (foreground || loopActive || crossfadeActive)) 100L else 500L
+
+        internal fun debeSaltarTrasError(
+            codigoError: Int,
+            haySiguiente: Boolean,
+            erroresSeguidos: Int,
+        ): Boolean =
+            haySiguiente &&
+                erroresSeguidos <= MAX_SALTOS_POR_ERROR &&
+                codigoError != PlaybackException.ERROR_CODE_IO_NO_PERMISSION
+
+        internal fun mensajePistaOmitida(nombre: String): String =
+            "No se puede reproducir «${nombre.ifBlank { "la pista" }}». Se pasa a la siguiente."
+
+        internal fun mensajeErrorReproduccion(nombre: String, codigoError: Int): String {
+            val pista = nombre.ifBlank { "esta pista" }
+            return when (codigoError) {
+                PlaybackException.ERROR_CODE_IO_NO_PERMISSION ->
+                    "Sin permiso para leer la música. Concede acceso a tus archivos."
+                PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ->
+                    "No se encuentra el archivo de «$pista». Puede que se haya movido o eliminado."
+                PlaybackException.ERROR_CODE_DECODING_FAILED,
+                PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+                PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+                PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED,
+                PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+                PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+                PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ->
+                    "No se puede reproducir «$pista»: el formato no es compatible o el archivo está dañado."
+                else ->
+                    "No se puede reproducir «$pista». Comprueba el acceso al archivo."
+            }
+        }
     }
 
     private val app
@@ -88,6 +121,7 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
     private var alarmStart = 0L
     private var alarmRampMs = 60_000L
     private var alarmPendingSeconds = -1
+    private var erroresReproduccion = 0
     private val list
         get() = queue.entries
 
@@ -744,6 +778,7 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
 
     fun start(rows: List<Song>, at: Int, source: String, random: Boolean = false) {
         if (at !in rows.indices) return
+        erroresReproduccion = 0
         savePosition(current?.song, main.currentPosition)
         clearOverlap()
         songs = songs + rows.associateBy { it.id }
@@ -1282,10 +1317,49 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
     }
 
     override fun onPlayerError(error: PlaybackException) {
-        app.messages.tryEmit("No se puede reproducir la pista. Comprueba el acceso al archivo.")
+        val cancion = songs[current?.song]
+        val nombre = cancion?.title?.ifBlank { cancion.name }.orEmpty()
+        Log.e(
+            TAG,
+            "Error de reproducción code=${error.errorCodeName} song=${cancion?.id} " +
+                "title=$nombre",
+            error,
+        )
+        erroresReproduccion++
+        clearOverlap()
+        val esPermiso =
+            error.errorCode == PlaybackException.ERROR_CODE_IO_NO_PERMISSION ||
+                generateSequence<Throwable>(error.cause) { it.cause }.any {
+                    it is SecurityException
+                }
+        val indiceSiguiente = main.nextMediaItemIndex
+        val haySiguiente =
+            indiceSiguiente != C.INDEX_UNSET &&
+                indiceSiguiente != main.currentMediaItemIndex
+        if (
+            !esPermiso &&
+                debeSaltarTrasError(error.errorCode, haySiguiente, erroresReproduccion)
+        ) {
+            app.messages.tryEmit(mensajePistaOmitida(nombre))
+            main.seekTo(indiceSiguiente, 0L)
+            main.prepare()
+            main.play()
+            publish(true)
+            return
+        }
+        erroresReproduccion = 0
+        app.messages.tryEmit(
+            mensajeErrorReproduccion(
+                nombre,
+                if (esPermiso) PlaybackException.ERROR_CODE_IO_NO_PERMISSION else error.errorCode,
+            )
+        )
+        main.pause()
+        publish(true)
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
+        if (isPlaying) erroresReproduccion = 0
         if (!isPlaying) {
             if (alarmActive) alarmActive = false
             flush()
