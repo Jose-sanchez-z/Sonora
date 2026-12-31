@@ -20,8 +20,12 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.sonora.player.data.*
+import com.sonora.player.domain.BPM_MAXIMO
+import com.sonora.player.domain.BPM_MINIMO
+import com.sonora.player.domain.normalizarBpm
 import com.sonora.player.player.*
 import com.sonora.player.ui.SonoraScreen
+import com.sonora.player.util.calcularBpm
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
@@ -137,6 +141,12 @@ class MusicModel(val app: Sonora) : AndroidViewModel(app) {
         db.people()
             .map { all -> all.associateBy { it.id } }
             .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+    val ritmos =
+        db.ritmos()
+            .map { all -> all.associateBy { it.songId } }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+    val ritmoProgreso = MutableStateFlow<ProgresoRitmo?>(null)
+    private var ritmoJob: Job? = null
     val query = MutableStateFlow("")
     val allowed = MutableStateFlow(app.readable())
     val scanning = MutableStateFlow(false)
@@ -262,6 +272,70 @@ class MusicModel(val app: Sonora) : AndroidViewModel(app) {
     }
 
     fun update(id: String, edit: (Personal) -> Personal) = task { app.change(id, edit) }
+
+    fun analizarRitmo(canciones: List<Song>) {
+        if (ritmoJob?.isActive == true) return
+        ritmoJob =
+            task {
+                try {
+                    val existentes = db.ritmosLista().associateBy { it.songId }
+                    val pendientes = canciones.distinctBy { it.id }.pendientesRitmo(existentes)
+                    if (pendientes.isEmpty()) {
+                        message("Todas las canciones ya tienen BPM.")
+                        return@task
+                    }
+                    var detectadas = 0
+                    for ((indice, cancion) in pendientes.withIndex()) {
+                        ritmoProgreso.value =
+                            ProgresoRitmo(
+                                actual = indice + 1,
+                                total = pendientes.size,
+                                cancion = cancion.title.ifBlank { cancion.name },
+                            )
+                        val bpm = runCatching { app.calcularBpm(cancion) }.getOrNull()
+                        if (bpm != null) {
+                            val actual = db.ritmo(cancion.id)
+                            if (actual?.manual != true) {
+                                db.saveRitmo(
+                                    Ritmo(
+                                        songId = cancion.id,
+                                        generation = cancion.generation,
+                                        bpm = bpm,
+                                        manual = false,
+                                    )
+                                )
+                                detectadas++
+                            }
+                        }
+                    }
+                    message(
+                        if (detectadas == 0) "No se pudo detectar el BPM en estas canciones."
+                        else "BPM detectado en $detectadas de ${pendientes.size} canciones."
+                    )
+                } finally {
+                    ritmoProgreso.value = null
+                }
+            }
+    }
+
+    fun corregirRitmo(cancion: Song, valor: Int) {
+        val bpm = normalizarBpm(valor)
+        if (bpm == null) {
+            message("El BPM debe estar entre $BPM_MINIMO y $BPM_MAXIMO.")
+            return
+        }
+        task {
+            db.saveRitmo(
+                Ritmo(
+                    songId = cancion.id,
+                    generation = cancion.generation,
+                    bpm = bpm,
+                    manual = true,
+                )
+            )
+            message("BPM corregido a $bpm.")
+        }
+    }
 
     fun saveEdit() {
         val edit = pending.value ?: return

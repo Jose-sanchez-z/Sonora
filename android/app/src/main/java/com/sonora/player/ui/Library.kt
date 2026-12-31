@@ -550,6 +550,7 @@ fun LibraryScreen(a: Actions, page: String) {
                     if (page == "Inicio") SeccionRecuerdos(a, visible, mostrarSiVacio = false)
                     if (page == "Mi Mix") {
                         SeccionRecuerdos(a, visible, mostrarSiVacio = true)
+                        SeccionMezclaRitmo(a, visible)
                         MezclaEstadoAnimo(a, visible)
                         SeccionResumenMensual(a)
                         SeccionLogros(a)

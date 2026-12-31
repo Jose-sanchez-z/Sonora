@@ -68,6 +68,14 @@ data class Waveform(
 }
 
 @Entity
+data class Ritmo(
+    @PrimaryKey val songId: String,
+    val generation: Long,
+    val bpm: Int,
+    @ColumnInfo(defaultValue = "0") val manual: Boolean = false,
+)
+
+@Entity
 data class DeviceEq(
     @PrimaryKey val device: String,
     @ColumnInfo(defaultValue = "Flat") val preset: String = "Flat",
@@ -204,6 +212,14 @@ interface Library {
 
     @Query("DELETE FROM Waveform WHERE songId=:songId") suspend fun clearWaveform(songId: String)
 
+    @Query("SELECT * FROM Ritmo") fun ritmos(): Flow<List<Ritmo>>
+
+    @Query("SELECT * FROM Ritmo") suspend fun ritmosLista(): List<Ritmo>
+
+    @Query("SELECT * FROM Ritmo WHERE songId=:songId") suspend fun ritmo(songId: String): Ritmo?
+
+    @Upsert suspend fun saveRitmo(ritmo: Ritmo)
+
     @Query("SELECT * FROM DeviceEq") fun eqDevices(): Flow<List<DeviceEq>>
 
     @Query("SELECT * FROM DeviceEq") suspend fun eqDeviceList(): List<DeviceEq>
@@ -301,6 +317,7 @@ interface Library {
             Personal::class,
             Bookmark::class,
             Waveform::class,
+            Ritmo::class,
             DeviceEq::class,
             Lyrics::class,
             Playlist::class,
@@ -311,7 +328,7 @@ interface Library {
             Listen::class,
             SearchIndex::class,
         ],
-    version = 6,
+    version = 7,
     autoMigrations =
         [
             AutoMigration(from = 1, to = 2),
@@ -319,6 +336,7 @@ interface Library {
             AutoMigration(from = 3, to = 4),
             AutoMigration(from = 4, to = 5),
             AutoMigration(from = 5, to = 6),
+            AutoMigration(from = 6, to = 7),
         ],
 )
 abstract class Store : RoomDatabase() {
