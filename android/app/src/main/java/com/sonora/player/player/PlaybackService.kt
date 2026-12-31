@@ -13,9 +13,11 @@ import android.media.audiofx.Virtualizer
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock.elapsedRealtime
+import android.util.Log
 import android.view.KeyEvent
 import androidx.media3.common.*
 import androidx.media3.exoplayer.*
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.*
 import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
 import androidx.media3.session.*
@@ -34,6 +36,7 @@ import kotlinx.coroutines.flow.*
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class PlaybackService : MediaLibraryService(), Player.Listener {
     companion object {
+        private const val TAG = "PlaybackService"
         const val ACTION_ALARM = "com.sonora.player.action.ALARM"
         const val EXTRA_ALARM_RAMP = "alarm_ramp_seconds"
     }
@@ -89,7 +92,7 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
     private val options
         get() = app.settings.value
 
-    private fun player(processor: PlaybackAudioProcessor): ExoPlayer {
+    private fun player(processor: PlaybackAudioProcessor, role: String = "main"): ExoPlayer {
         val factory =
             object : DefaultRenderersFactory(this) {
                 override fun buildAudioSink(
@@ -99,12 +102,36 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                 ): AudioSink =
                     DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(processor)).build()
             }
-        return ExoPlayer.Builder(this, factory).build()
+        return ExoPlayer.Builder(this, factory).build().also { exo ->
+            exo.addAnalyticsListener(
+                object : AnalyticsListener {
+                    override fun onAudioUnderrun(
+                        eventTime: AnalyticsListener.EventTime,
+                        bufferSize: Int,
+                        bufferSizeMs: Long,
+                        elapsedSinceLastFeedMs: Long,
+                    ) {
+                        val s = state.value
+                        val songId = exo.currentMediaItem?.mediaId ?: "-"
+                        Log.w(
+                            TAG,
+                            "onAudioUnderrun player=$role song=$songId posMs=${exo.currentPosition} " +
+                                "bufferBytes=$bufferSize bufferMs=$bufferSizeMs " +
+                                "elapsedSinceLastFeedMs=$elapsedSinceLastFeedMs " +
+                                "speed=${exo.playbackParameters.speed} " +
+                                "skipSilence=${exo.skipSilenceEnabled} " +
+                                "loopAB=${s.b != null} crossfade=${overlap != null} " +
+                                "eqProfile=${eqProfile.value}",
+                        )
+                    }
+                }
+            )
+        }
     }
 
     override fun onCreate() {
         super.onCreate()
-        main = player(eq)
+        main = player(eq, "main")
         main.setAudioAttributes(AudioAttributes.DEFAULT, true)
         main.setHandleAudioBecomingNoisy(true)
         main.setWakeMode(C.WAKE_MODE_LOCAL)
@@ -1354,7 +1381,7 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                 val nextSong = item.localConfiguration?.tag as? Song
                 val initial = if (nextSong != null) resumeAt(nextSong) else 0L
                 overlap =
-                    player(secondEq).apply {
+                    player(secondEq, "overlap").apply {
                         setMediaItem(item)
                         if (initial > 0) seekTo(initial)
                         volume = 0f
