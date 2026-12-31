@@ -898,4 +898,13 @@ private fun ContenidoAcercaDe(a: Actions) {
             }
         }
     }
+    SeccionAjustesCard("Ayuda") {
+        FilaAccionAjuste(
+            Icons.Rounded.Star,
+            "Ver bienvenida de nuevo",
+            "Repasa permiso, tema, gestos y etiquetas",
+        ) {
+            a.navigate("Bienvenida")
+        }
+    }
 }

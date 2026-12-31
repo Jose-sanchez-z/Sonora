@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.palette.graphics.Palette
 import coil3.compose.AsyncImage
@@ -43,6 +44,7 @@ import com.sonora.player.player.*
 import com.sonora.player.util.*
 import kotlin.math.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 
 val themes =
     linkedMapOf(
@@ -226,6 +228,13 @@ fun SonoraScreen(vm: MusicModel) {
     val people by vm.people.collectAsStateWithLifecycle()
     val lists by remember { vm.db.playlists() }.collectAsStateWithLifecycle(emptyList())
     val prefs by app.settings.collectAsStateWithLifecycle()
+    val bienvenidaVista by
+        produceState<Boolean?>(null, app) {
+            value =
+                app.preferences.data.first()[stringPreferencesKey(CLAVE_BIENVENIDA_VISTA)] == "true"
+        }
+    var cerrarBienvenidaInicial by rememberSaveable { mutableStateOf(false) }
+    val mostrarBienvenidaInicial = bienvenidaVista == false && !cerrarBienvenidaInicial
     val allowed by vm.allowed.collectAsStateWithLifecycle()
     val scanning by vm.scanning.collectAsStateWithLifecycle()
     val service by app.playback.collectAsStateWithLifecycle()
@@ -452,7 +461,7 @@ fun SonoraScreen(vm: MusicModel) {
                     )
                     .padding(horizontal = 18.dp)
             ) {
-                if (!playlistPage)
+                if (!playlistPage && !mostrarBienvenidaInicial && page != "Bienvenida")
                     Row(
                         Modifier.fillMaxWidth().height(68.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -480,7 +489,7 @@ fun SonoraScreen(vm: MusicModel) {
                             IconTap(Icons.Rounded.MoreVert, "Opciones") { menu = playing }
                     }
                 AnimatedContent(
-                    targetState = page,
+                    targetState = if (mostrarBienvenidaInicial) "Bienvenida" else page,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     transitionSpec = {
                         when {
@@ -499,6 +508,16 @@ fun SonoraScreen(vm: MusicModel) {
                     label = "Transición pantalla",
                 ) { pagina ->
                     when {
+                        pagina == "Bienvenida" ->
+                            PantallaBienvenida(
+                                a = a,
+                                permisoConcedido = allowed,
+                                pedirPermiso = { request.launch(audioPermission) },
+                                alTerminar = {
+                                    cerrarBienvenidaInicial = true
+                                    if (page == "Bienvenida") back()
+                                },
+                            )
                         !allowed && pagina != "Ajustes" && CategoriaAjuste.desdePagina(pagina) == null ->
                             Column(
                                 Modifier.fillMaxSize(),
