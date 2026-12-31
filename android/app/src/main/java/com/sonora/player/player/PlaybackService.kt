@@ -159,7 +159,6 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
                     enableAudioTrackPlaybackParams: Boolean,
                 ): AudioSink =
                     DefaultAudioSink.Builder(context)
-                        .setAudioTrackBufferSizeProvider(audioBufferSizeProvider)
                         .setAudioProcessors(arrayOf(processor))
                         .build()
             }
