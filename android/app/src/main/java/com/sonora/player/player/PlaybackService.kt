@@ -37,8 +37,6 @@ import kotlinx.coroutines.flow.*
 class PlaybackService : MediaLibraryService(), Player.Listener {
     companion object {
         private const val TAG = "PlaybackService"
-        private const val MIN_PCM_BUFFER_DURATION_US = 750_000
-        private const val MAX_PCM_BUFFER_DURATION_US = 1_500_000
         private const val MAX_SALTOS_POR_ERROR = 3
         const val ACTION_ALARM = "com.sonora.player.action.ALARM"
         const val EXTRA_ALARM_RAMP = "alarm_ramp_seconds"
@@ -59,6 +57,24 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
             haySiguiente &&
                 erroresSeguidos <= MAX_SALTOS_POR_ERROR &&
                 codigoError != PlaybackException.ERROR_CODE_IO_NO_PERMISSION
+
+        internal fun formatearTraza(error: Throwable): String {
+            val texto = StringBuilder()
+            val vistos = mutableSetOf<Throwable>()
+            var actual: Throwable? = error
+            var nivel = 0
+            while (actual != null && vistos.add(actual)) {
+                if (nivel > 0) texto.append("Causado por: ")
+                texto.append(actual.javaClass.name)
+                val mensaje = actual.localizedMessage ?: actual.message
+                if (!mensaje.isNullOrBlank()) texto.append(": ").append(mensaje)
+                texto.append('\n')
+                actual.stackTrace.forEach { texto.append("    at ").append(it).append('\n') }
+                actual = actual.cause
+                nivel++
+            }
+            return texto.toString().trimEnd()
+        }
 
         internal fun mensajePistaOmitida(nombre: String, nombreCodigo: String): String =
             "No se puede reproducir «${nombre.ifBlank { "la pista" }}» ($nombreCodigo). " +
@@ -143,12 +159,6 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
 
     private val options
         get() = app.settings.value
-
-    private val audioBufferSizeProvider =
-        DefaultAudioTrackBufferSizeProvider.Builder()
-            .setMinPcmBufferDurationUs(MIN_PCM_BUFFER_DURATION_US)
-            .setMaxPcmBufferDurationUs(MAX_PCM_BUFFER_DURATION_US)
-            .build()
 
     private fun player(processor: PlaybackAudioProcessor, role: String = "main"): ExoPlayer {
         val factory =
@@ -1355,19 +1365,23 @@ class PlaybackService : MediaLibraryService(), Player.Listener {
             return
         }
         erroresReproduccion = 0
-        app.messages.tryEmit(
+        val detalle =
             mensajeErrorReproduccion(
                 nombre,
                 if (esPermiso) PlaybackException.ERROR_CODE_IO_NO_PERMISSION else error.errorCode,
                 error.errorCodeName,
             )
-        )
+        app.errorReproduccion.value = ErrorReproduccion(detalle, formatearTraza(error))
+        app.messages.tryEmit(detalle)
         main.pause()
         publish(true)
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
-        if (isPlaying) erroresReproduccion = 0
+        if (isPlaying) {
+            erroresReproduccion = 0
+            app.errorReproduccion.value = null
+        }
         if (!isPlaying) {
             if (alarmActive) alarmActive = false
             flush()

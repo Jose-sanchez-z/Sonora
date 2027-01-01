@@ -7,6 +7,8 @@
 package com.sonora.player.ui
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.provider.MediaStore
 import androidx.activity.compose.*
@@ -19,6 +21,7 @@ import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
@@ -30,6 +33,7 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.*
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -606,6 +610,40 @@ fun SonoraScreen(vm: MusicModel) {
             )
         }
         addTo?.let { s -> AddDialog(a, listOf(s)) { addTo = null } }
+        val errorReproduccion by app.errorReproduccion.collectAsStateWithLifecycle()
+        errorReproduccion?.let { error ->
+            val context = LocalContext.current
+            AlertDialog(
+                onDismissRequest = { app.errorReproduccion.value = null },
+                title = { Text("Error de reproducción") },
+                text = {
+                    Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                        Text(error.detalle, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(10.dp))
+                        SelectionContainer {
+                            Text(
+                                error.traza,
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton({ app.errorReproduccion.value = null }) { Text("Cerrar") }
+                },
+                dismissButton = {
+                    TextButton({
+                        val clipboard = context.getSystemService(ClipboardManager::class.java)
+                        clipboard?.setPrimaryClip(
+                            ClipData.newPlainText("Error de reproducción", error.traza)
+                        )
+                    }) {
+                        Text("Copiar traza")
+                    }
+                },
+            )
+        }
         val progress by vm.progress.collectAsStateWithLifecycle()
         val report by vm.report.collectAsStateWithLifecycle()
         progress?.let {

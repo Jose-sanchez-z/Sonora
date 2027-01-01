@@ -91,4 +91,15 @@ class PlaybackErrorTest {
         assertTrue(omitida.contains("Se pasa a la siguiente"))
         assertTrue(omitida.contains("ERROR_CODE_DECODING_FAILED"))
     }
+
+    @Test
+    fun trazaIncluyeExcepcionCausaYLineasDePila() {
+        val causa = IllegalArgumentException("valor invalido")
+        val error = IllegalStateException("fallo de prueba", causa)
+        val traza = PlaybackService.formatearTraza(error)
+        assertTrue(traza.contains("java.lang.IllegalStateException: fallo de prueba"))
+        assertTrue(traza.contains("Causado por: java.lang.IllegalArgumentException: valor invalido"))
+        assertTrue(traza.contains("PlaybackErrorTest.trazaIncluyeExcepcionCausaYLineasDePila"))
+        assertTrue(traza.contains("    at "))
+    }
 }

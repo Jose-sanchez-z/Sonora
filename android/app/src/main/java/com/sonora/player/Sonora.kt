@@ -21,6 +21,8 @@ val audioPermission
 
 fun Context.readable() = checkSelfPermission(audioPermission) == PackageManager.PERMISSION_GRANTED
 
+data class ErrorReproduccion(val detalle: String, val traza: String)
+
 class Sonora : Application() {
     @Volatile
     var inForeground = false
@@ -30,6 +32,7 @@ class Sonora : Application() {
 
     val playback = MutableStateFlow<com.sonora.player.player.PlaybackService?>(null)
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 12)
+    val errorReproduccion = MutableStateFlow<ErrorReproduccion?>(null)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val store by lazy { Room.databaseBuilder(this, Store::class.java, "music.db").build() }
     val db by lazy { store.library() }
