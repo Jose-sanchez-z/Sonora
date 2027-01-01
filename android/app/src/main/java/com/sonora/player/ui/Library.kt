@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -509,13 +510,14 @@ fun LibraryScreen(a: Actions, page: String) {
                         { vm.query.value = it },
                         Modifier.fillMaxWidth(),
                         shape = round,
-                        leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, null, tint = muted) },
                         placeholder = { Text("Canciones, artistas, letras…") },
                         singleLine = true,
                     )
                 }
-            if (page == "Buscar")
+            if (page == "Buscar" && query.isNotBlank())
                 item {
+                    Spacer(Modifier.height(10.dp))
                     Chips(listOf("Todas", "Con letra", "Sin letra", "Favoritas"), filter) {
                         filter = it
                         selection = null
@@ -735,12 +737,27 @@ fun LibraryScreen(a: Actions, page: String) {
                 if (type == "Buscar") {
                     if (rows.isEmpty())
                         item {
-                            Text(
-                                if (query.isBlank()) "Busca en la música y en las letras locales"
-                                else "No se encontraron canciones. Prueba con otras palabras.",
-                                Modifier.padding(vertical = 24.dp),
-                                color = muted,
-                            )
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .fillParentMaxHeight(0.7f)
+                                    .padding(vertical = 24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Search,
+                                    null,
+                                    Modifier.size(56.dp),
+                                    tint = muted,
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                Text(
+                                    if (query.isBlank()) "Busca en la música y en las letras locales"
+                                    else "No se encontraron canciones. Prueba con otras palabras.",
+                                    color = muted,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
                         }
                     else {
                         items(search.metadata, key = { "search:${it.id}" }) { s ->
