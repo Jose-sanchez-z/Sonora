@@ -24,6 +24,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -222,6 +223,67 @@ private fun SongsHeader(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TarjetaBiblioteca(
+    icono: ImageVector,
+    texto: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier
+            .clip(round)
+            .background(panel)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icono, null, tint = Color.White, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            texto,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun OrdenBiblioteca(orden: String, cambiar: (String) -> Unit) {
+    val opciones = listOf("Título", "Artista", "Fecha", "Duración", "Reproducciones")
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        TextButton(
+            onClick = { expanded = true },
+            contentPadding = PaddingValues(horizontal = 4.dp),
+            modifier = Modifier.defaultMinSize(minWidth = 48.dp),
+            colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+        ) {
+            Icon(
+                Icons.Rounded.ArrowDownward,
+                "Ordenar por $orden",
+                Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(orden)
+        }
+        DropdownMenu(expanded, { expanded = false }, containerColor = panel) {
+            opciones.forEach { opcion ->
+                DropdownMenuItem(
+                    text = { Text(opcion) },
+                    onClick = {
+                        expanded = false
+                        cambiar(opcion)
+                    },
+                    leadingIcon = { RadioButton(opcion == orden, onClick = null) },
+                )
             }
         }
     }
@@ -462,21 +524,25 @@ fun LibraryScreen(a: Actions, page: String) {
             if (page == "Biblioteca")
                 item {
                     Chips(groups, category) { category = it }
-                    OutlinedButton(
-                        onClick = { a.navigate("Clasificar canciones") },
-                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Icon(Icons.Rounded.QueueMusic, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Clasificar canciones")
-                    }
-                    OutlinedButton(
-                        onClick = { a.navigate("Adivina la canción") },
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    ) {
-                        Icon(Icons.Rounded.MusicNote, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Adivina la canción")
+                        TarjetaBiblioteca(
+                            Icons.Rounded.QueueMusic,
+                            "Clasificar canciones",
+                            Modifier.weight(1f).fillMaxHeight(),
+                        ) {
+                            a.navigate("Clasificar canciones")
+                        }
+                        TarjetaBiblioteca(
+                            Icons.Rounded.MusicNote,
+                            "Adivina la canción",
+                            Modifier.weight(1f).fillMaxHeight(),
+                        ) {
+                            a.navigate("Adivina la canción")
+                        }
                     }
                     Spacer(Modifier.height(14.dp))
                 }
@@ -662,11 +728,8 @@ fun LibraryScreen(a: Actions, page: String) {
                     }
                 if (page == "Biblioteca")
                     item {
-                        Chips(
-                            listOf("Título", "Artista", "Fecha", "Duración", "Reproducciones"),
-                            sort,
-                        ) {
-                            sort = it
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                            OrdenBiblioteca(sort) { sort = it }
                         }
                     }
                 if (type == "Buscar") {
