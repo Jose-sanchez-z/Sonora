@@ -138,6 +138,9 @@ public final class PlaybackAudioProcessor extends BaseAudioProcessor {
 
   @Override
   public void queueInput(ByteBuffer input) {
+    if (!input.hasRemaining()) {
+      return;
+    }
     ByteBuffer out = replaceOutputBuffer(input.remaining());
     double[] gains = requested;
     if (gains != applied) update(gains);
